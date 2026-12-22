@@ -71,6 +71,45 @@ async function harness(config: LlmPiAi.Options): Promise<Context> {
   return ctx
 }
 
+describe('SubQ Savant', () => {
+  it('offers the chat models with their input limits and reasoning levels', async () => {
+    const ctx = await harness({ providers: { subq: {}, nvidia: { displayName: 'Team NIM' } } })
+    expect(ctx.llm.listProviders()).toContainEqual({ id: 'nvidia', name: 'Team NIM' })
+    const models = await ctx.llm.discoverModels('llm-pi-ai', { provider: 'subq' })
+    expect(models.map(model => model.id)).toEqual(['subq-savant-latest', 'subq-savant-1.4', 'subq-savant-1.5'])
+    for (const model of models) {
+      expect(model).toMatchObject({ contextWindow: 4_000_000, maxTokens: 128_000, inputModalities: ['text', 'image'] })
+      const info = await ctx.llm.resolveModelInfo('subq', model.id)
+      expect(info.reasoning?.efforts.map(level => level.id)).toEqual(['low', 'high', 'max'])
+      expect(info.reasoning?.defaultEffort).toBeUndefined()
+    }
+    await expect(assemble(ctx, {
+      provider: 'subq', model: 'subq-savant-latest', messages: [], reasoningEffort: brandString<ReasoningEffortId>('off'),
+    })).resolves.toMatchObject({ finish: { kind: 'error', failure: { code: 'UNSUPPORTED_REASONING_EFFORT' } } })
+  })
+
+  it('keeps an existing gateway named subq independent of the hosted service', async () => {
+    vi.stubEnv('SUBQ_API_KEY', 'hosted-service-key')
+    const server = await mockServer([{ events: textEvents }])
+    const ctx = await harness({ providers: {
+      subq: { api: 'openai-completions', baseURL: server.url, models: [{ id: 'local-chat' }] },
+    } })
+    const entry = ctx.llm.listConfigurableProviders().find(row => row.provider === 'subq')
+    expect(entry?.declared).toBe(true)
+    expect(entry).not.toHaveProperty('nativeAuth')
+    expect((await ctx.llm.listModels('subq')).map(model => model.id)).toEqual(['local-chat'])
+    const result = await assemble(ctx, { provider: 'subq', model: 'local-chat', messages: [] })
+    expect(result.finish.kind).toBe('error')
+    expect(server.requests).toHaveLength(0)
+  })
+
+  it('does not authenticate with an unrelated OpenAI key', async () => {
+    const models = createModels(memoryAuth())
+    models.setProvider(catalogProvider('subq')!)
+    await expect(models.getAuth('subq', { env: { OPENAI_API_KEY: 'other-key' } })).resolves.toBeUndefined()
+  })
+})
+
 describe('hand-declared providers', () => {
   it('serves a route pi-ai has never heard of from its own declaration', async () => {
     const server = await mockServer([{ events: textEvents }])

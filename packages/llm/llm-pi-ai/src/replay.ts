@@ -70,6 +70,15 @@ function emptyPiUsage(): PiUsage {
 }
 
 /**
+ * SubQ Chat Completions returns an opaque token in the reasoning field.
+ * @param message - Native response or replay identity.
+ * @returns Whether the reasoning belongs only in replay metadata.
+ */
+export function hasOpaqueReasoning(message: Pick<AssistantMessage, 'provider' | 'api' | 'model'>): boolean {
+  return message.provider === 'subq' && message.api === 'openai-completions' && message.model.startsWith('subq-savant-')
+}
+
+/**
  * Project a successful pi-ai response into the minimal durable replay state.
  * The per-block half is index-aligned with the streamed blocks (pi-ai content
  * order), so `BlockAssembler` prunes an entry with its block whenever assembly
@@ -100,11 +109,13 @@ export function toPiReplayState(message: AssistantMessage, requestedModel = mess
           type: 'text',
           ...block.textSignature === undefined ? {} : { textSignature: block.textSignature },
         }
-        case 'thinking': return {
-          type: 'reasoning',
-          ...block.thinkingSignature === undefined ? {} : { thinkingSignature: block.thinkingSignature },
-          ...block.redacted === undefined ? {} : { redacted: block.redacted },
-        }
+        case 'thinking':
+          if (hasOpaqueReasoning(message)) return { type: 'reasoning', thinkingSignature: block.thinking, redacted: true }
+          return {
+            type: 'reasoning',
+            ...block.thinkingSignature === undefined ? {} : { thinkingSignature: block.thinkingSignature },
+            ...block.redacted === undefined ? {} : { redacted: block.redacted },
+          }
         case 'toolCall': return {
           type: 'tool-call',
           ...block.thoughtSignature === undefined ? {} : { thoughtSignature: block.thoughtSignature },
@@ -210,12 +221,16 @@ function replayedAssistant(
         text: block.text,
         ...replay.type === 'text' && replay.textSignature !== undefined ? { textSignature: replay.textSignature } : {},
       }
-      case 'reasoning': return {
-        type: 'thinking',
-        thinking: block.text,
-        ...replay.type === 'reasoning' && replay.thinkingSignature !== undefined ? { thinkingSignature: replay.thinkingSignature } : {},
-        ...replay.type === 'reasoning' && replay.redacted !== undefined ? { redacted: replay.redacted } : {},
-      }
+      case 'reasoning':
+        if (replay.type === 'reasoning' && replay.redacted && replay.thinkingSignature !== undefined && hasOpaqueReasoning(state.response)) {
+          return { type: 'thinking', thinking: replay.thinkingSignature, thinkingSignature: 'reasoning', redacted: true }
+        }
+        return {
+          type: 'thinking',
+          thinking: block.text,
+          ...replay.type === 'reasoning' && replay.thinkingSignature !== undefined ? { thinkingSignature: replay.thinkingSignature } : {},
+          ...replay.type === 'reasoning' && replay.redacted !== undefined ? { redacted: replay.redacted } : {},
+        }
       case 'tool-call': return {
         type: 'toolCall',
         id: block.id,

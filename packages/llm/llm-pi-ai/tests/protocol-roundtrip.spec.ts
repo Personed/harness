@@ -1,13 +1,14 @@
 /** Cross-protocol requests must not overwrite the history needed by its original provider. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import LlmRuntime, { createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
-import type { Message } from '@deepseek-ai/dsh-llm'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import LlmRuntime, { BlockAssembler, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
+import type { Message, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import * as LlmPiAi from '@deepseek-ai/dsh-llm-pi-ai'
 import * as DeepSeek from '@deepseek-ai/dsh-llm-deepseek-api-key'
 import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
 import { assemble } from './assemble.ts'
-import { anthropicFrame, closeMockServers, mockServer } from './mock-server.ts'
+import { anthropicFrame, closeMockServers, mockServer, textEvents } from './mock-server.ts'
 
 type Api = 'anthropic-messages' | 'openai-responses' | 'openai-completions'
 const apis: Api[] = ['anthropic-messages', 'openai-responses', 'openai-completions']
@@ -143,6 +144,75 @@ it('replays indexed reasoning details after a signature-only Chat Completions de
   expect(wireHistory(source.requests[1], 'openai-completions')).toContainEqual(expect.objectContaining({
     role: 'assistant', reasoning_details: [{ ...signed[0], text: '' }, signed[1]],
   }))
+})
+
+it('keeps SubQ reasoning out of visible text and replays it only to the same model', async () => {
+  vi.stubEnv('SUBQ_API_KEY', 'test-subq-key')
+  const reasoning = 'rt1.test.opaque'
+  const server = await mockServer([
+    { events: [JSON.stringify({ choices: [{ index: 0, delta: { reasoning, content: 'Answer' } }] }), ...textEvents.slice(2)] },
+    { events: textEvents }, { events: textEvents },
+  ])
+  const ctx = new Context()
+  contexts.push(ctx)
+  await ctx.plugin(LlmRuntime)
+  await ctx.plugin(LlmPiAi, { providers: { subq: { baseURL: server.url } } })
+  const prompt = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Check.' }] })
+  const route = { provider: 'subq', model: 'subq-savant-latest' }
+  const first = new BlockAssembler()
+  for await (const chunk of ctx.llm.stream({
+    ...route, messages: [prompt], temperature: 0, reasoningEffort: brandString<ReasoningEffortId>('max'),
+  })) {
+    expect(chunk.type).not.toBe('reasoning-delta')
+    first.push(chunk)
+  }
+  expect(first.finish).toEqual({ kind: 'stop' })
+  const reply = first.message({ ...route, replayState: first.replayState! })
+  expect(reply.content).toEqual([{ type: 'reasoning', text: '' }, { type: 'text', text: 'Answer' }])
+  expect(server.requests[0]).toMatchObject({ temperature: 1, reasoning_effort: 'max', max_tokens: 128_000 })
+  expect(server.requests[0]).not.toHaveProperty('store')
+  const messages = [prompt, reply, prompt]
+  expect((await assemble(ctx, { ...route, messages })).finish).toEqual({ kind: 'stop' })
+  expect(server.requests[1]).not.toHaveProperty('reasoning_effort')
+  expect(wireHistory(server.requests[1], 'openai-completions')).toContainEqual(expect.objectContaining({
+    role: 'assistant', content: 'Answer', reasoning,
+  }))
+  expect((await assemble(ctx, { ...route, model: 'subq-savant-1.4', messages })).finish).toEqual({ kind: 'stop' })
+  expect(JSON.stringify(server.requests[2])).not.toContain(reasoning)
+})
+
+it.each([
+  { provider: 'nvidia', model: 'nvidia/nemotron-3-ultra-550b-a55b', env: 'NVIDIA_API_KEY' },
+  { provider: 'subq', model: 'subq-savant-latest', env: 'SUBQ_API_KEY' },
+])('round-trips a $provider tool call and its result', async ({ provider, model, env }) => {
+  vi.stubEnv(env, 'test-provider-key')
+  const reasoning = provider === 'subq' ? { reasoning: 'rt1.test.tool' } : {}
+  const call = { id: 'call_1', type: 'function', function: { name: 'lookup', arguments: '{"key":1}' } }
+  const server = await mockServer([
+    { events: [
+      JSON.stringify({ choices: [{ index: 0, delta: { ...reasoning, tool_calls: [{ index: 0, ...call }] } }] }),
+      JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }),
+      '[DONE]',
+    ] },
+    { events: textEvents },
+  ])
+  const ctx = new Context()
+  contexts.push(ctx)
+  await ctx.plugin(LlmRuntime)
+  await ctx.plugin(LlmPiAi, { providers: { [provider]: { baseURL: server.url } } })
+  const request = { provider, model, tools: [tool], system: 'Use the lookup tool.' }
+  const prompt = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Look up 1.' }] })
+  const first = await assemble(ctx, { ...request, messages: [prompt] })
+  expect(first.finish).toEqual({ kind: 'tool-calls' })
+  const invocation = first.message.content.find(block => block.type === 'tool-call')
+  expect(invocation).toMatchObject({ name: 'lookup', id: call.id })
+  const result = createToolResultMessage({ callId: invocation!.id, content: [{ type: 'text', text: 'Found.' }], isError: false })
+  const second = await assemble(ctx, { ...request, messages: [prompt, first.message, result] })
+  expect(second.finish).toEqual({ kind: 'stop' })
+  expect(wireHistory(server.requests[1], 'openai-completions')).toMatchObject([
+    { role: 'system', content: request.system }, { role: 'user' },
+    { role: 'assistant', tool_calls: [call], ...reasoning }, { role: 'tool', tool_call_id: call.id, content: 'Found.' },
+  ])
 })
 
 describe('protocol history round trips', () => {

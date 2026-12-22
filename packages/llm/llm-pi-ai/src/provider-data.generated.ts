@@ -1,4 +1,4 @@
-/** Generated from the installed pi-ai catalog. Run pnpm gen-provider-data; do not edit. */
+/** Generated from the adapter provider catalog. Run pnpm gen-provider-data; do not edit. */
 
 import type { BuiltinProvider } from '@earendil-works/pi-ai/providers/all'
 import type { LlmConfigurableProvider } from '@deepseek-ai/dsh-llm'
@@ -40,6 +40,7 @@ export const PROVIDER_DATA: Record<BuiltinProvider, ProviderData> & Partial<Reco
   'qwen-token-plan-individual': { env: ['QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY', 'QWEN_TOKEN_PLAN_API_KEY'], defaultBaseURL: 'https://token-plan.maas.qwencloudapi.com/compatible-mode/v1' },
   'qwen-token-plan-individual-cn': { env: ['QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY', 'QWEN_TOKEN_PLAN_CN_API_KEY'], defaultBaseURL: 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1' },
   'radius': { env: ['RADIUS_API_KEY'], defaultBaseURL: 'https://radius.pi.dev/v1' },
+  'subq': { env: ['SUBQ_API_KEY'], defaultBaseURL: 'https://api.subq.ai/v1' },
   'together': { env: ['TOGETHER_API_KEY'], defaultBaseURL: 'https://api.together.ai/v1' },
   'typesafe': { env: ['TYPESAFE_API_KEY'] },
   'vercel-ai-gateway': { env: ['AI_GATEWAY_API_KEY'], defaultBaseURL: 'https://ai-gateway.vercel.sh' },

@@ -13,7 +13,7 @@ import { CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, isContextWindowExcee
 import type { BuiltinLlmFailureCode, FinishReason, LlmFailure, ProviderRequestId, StreamChunk, TokenUsage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { isContextOverflow } from '@earendil-works/pi-ai/utils/overflow'
 import type { AssistantMessage, AssistantMessageEvent, ProviderResponse, Usage as PiUsage } from '@earendil-works/pi-ai'
-import { toPiReplayState } from './replay.ts'
+import { hasOpaqueReasoning, toPiReplayState } from './replay.ts'
 
 /**
  * Map pi-ai usage (reasoning folded into output by pi-ai).
@@ -276,11 +276,13 @@ export async function* toStreamChunks(
         yield { type: 'block-start', index: event.contentIndex, blockType: 'reasoning' }
         break
       case 'thinking_delta':
-        yield { type: 'reasoning-delta', index: event.contentIndex, text: event.delta }
+        if (!hasOpaqueReasoning(event.partial)) yield { type: 'reasoning-delta', index: event.contentIndex, text: event.delta }
         break
-      case 'thinking_end':
-        yield { type: 'block-end', index: event.contentIndex, block: { type: 'reasoning', text: event.content } }
+      case 'thinking_end': {
+        const text = hasOpaqueReasoning(event.partial) ? '' : event.content
+        yield { type: 'block-end', index: event.contentIndex, block: { type: 'reasoning', text } }
         break
+      }
       case 'toolcall_start': {
         // The id/name live on the partial's content at this index.
         const partial = event.partial.content[event.contentIndex]

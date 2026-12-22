@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import type { Provider } from '@earendil-works/pi-ai'
 import type { BuiltinProvider } from '@earendil-works/pi-ai/providers/all'
-import { builtinProviders, getBuiltinModels, getBuiltinProviders } from '@earendil-works/pi-ai/providers/all'
+import { getBuiltinModels, getBuiltinProviders } from '@earendil-works/pi-ai/providers/all'
+import { catalogCandidates } from '../src/catalog-providers.ts'
 
 interface ProviderData {
   env: readonly string[]
@@ -110,9 +111,10 @@ function catalogOnlyProvider(id: string): Provider {
  * @returns the recorded providers, in emitted order.
  */
 export function recordedProviders(): Provider[] {
-  const built = new Set(builtinProviders().map(provider => provider.id))
+  const providers = catalogCandidates()
+  const built = new Set(providers.map(provider => provider.id))
   return [
-    ...builtinProviders(),
+    ...providers,
     ...getBuiltinProviders().filter(id => !built.has(id)).map(catalogOnlyProvider),
   ]
 }
@@ -158,7 +160,7 @@ export async function generateProviderData(providers: readonly Provider[] = reco
  * @param cached - Validate the staged file instead; never write or stage files.
  */
 export async function syncProviderData(check: boolean, cached = false): Promise<void> {
-  const source = '/** Generated from the installed pi-ai catalog. Run pnpm gen-provider-data; do not edit. */\n\n'
+  const source = '/** Generated from the adapter provider catalog. Run pnpm gen-provider-data; do not edit. */\n\n'
     + "import type { BuiltinProvider } from '@earendil-works/pi-ai/providers/all'\n"
     + "import type { LlmConfigurableProvider } from '@deepseek-ai/dsh-llm'\n\n"
     + "type ProviderData = Pick<LlmConfigurableProvider, 'defaultBaseURL' | 'baseURLEnv'> & { env: readonly string[] }\n\n"
@@ -189,5 +191,5 @@ export async function syncProviderData(check: boolean, cached = false): Promise<
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   await syncProviderData(process.argv.includes('--check'), process.argv.includes('--cached'))
-  console.log('Provider metadata matches the installed pi-ai catalog.')
+  console.log('Provider metadata matches the adapter catalog.')
 }

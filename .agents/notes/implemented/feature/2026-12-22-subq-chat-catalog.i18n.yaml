@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-22-subq-chat-catalog.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-22-subq-chat-catalog.md
+/agent-note-subq-chat-catalog-and-reasoning-replay:
+  en: 4ecb5d7f5f6d48af
+  zh: e0920dc4739cc4f0
+/agent-note-subq-chat-catalog-and-reasoning-replay/problem:
+  en: 490b272c03748fb8
+  zh: f8e8ab4f6062a5ef
+/agent-note-subq-chat-catalog-and-reasoning-replay/decision:
+  en: 1bfc771f870243f2
+  zh: 90738c1108e603b1
+/agent-note-subq-chat-catalog-and-reasoning-replay/alternatives-considered:
+  en: 2d6a98d36d22db77
+  zh: b0e7b3e239411b51
+/agent-note-subq-chat-catalog-and-reasoning-replay/consequences:
+  en: 4e87ae2e9de01dac
+  zh: 5ea4be555359813e

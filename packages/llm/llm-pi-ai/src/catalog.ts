@@ -5,8 +5,7 @@
  * @module dsh-llm-pi-ai/catalog
  */
 
-import { builtinProviders, getAllBuiltinModels, getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
-import type { BuiltinProvider } from '@earendil-works/pi-ai/providers/all'
+import { catalogCandidates, NO_COST } from './catalog-providers.ts'
 import type {
   AnthropicMessagesCompat,
   Api,
@@ -16,20 +15,12 @@ import type {
   KnownApi,
   MistralConversationsCompat,
   Model,
-  ModelCost,
   ModelThinkingLevel,
   OpenAICompletionsCompat,
   OpenAIResponsesCompat,
   Provider,
   ThinkingLevelMap,
 } from '@earendil-works/pi-ai'
-
-/**
- * Pricing for a model the installed catalog does not describe. The harness
- * never reads pi-ai's cost metadata — `replay.ts` zeroes it and no consumer
- * reports spend — so this is the absence of a fact, not a configurable rate.
- */
-const NO_COST: ModelCost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
 
 /** One request modality a pi-ai model may accept. */
 export type PiAiModality = Model<Api>['input'][number]
@@ -192,8 +183,7 @@ let providerIndex: Map<string, Provider> | undefined
  * @returns whether the provider ships a chat model or lists no models.
  */
 function servesChat(provider: Provider): boolean {
-  const id = provider.id as BuiltinProvider
-  return getBuiltinModels(id).length > 0 || getAllBuiltinModels(id).length === 0
+  return provider.getModels().length > 0 || !provider.getAllModels?.().length
 }
 
 /**
@@ -203,24 +193,28 @@ function servesChat(provider: Provider): boolean {
  * @returns the catalog provider index, in catalog order.
  */
 function catalogProviders(): Map<string, Provider> {
-  providerIndex ??= new Map(builtinProviders().filter(servesChat).map(provider => [provider.id, provider]))
+  providerIndex ??= new Map(catalogCandidates().filter(servesChat).map(provider => [provider.id, provider]))
   return providerIndex
 }
 
 /**
- * The installed catalog provider for one route, when pi-ai ships one this
- * adapter serves.
+ * The catalog provider for one route served by this adapter.
+ * Before SubQ joined the catalog, a route named subq could point to a
+ * user-defined gateway. Keep those explicit deployments independent of
+ * SubQ's models and ambient credentials.
  * @param provider - provider route key.
- * @returns the catalog provider, or `undefined` for a route pi-ai does not ship
- *   or ships without a chat model.
+ * @param route - Explicit protocol and endpoint from an existing profile or discovery draft.
+ * @returns the catalog provider, or `undefined` for a custom or non-chat route.
  */
-export function catalogProvider(provider: string): Provider | undefined {
-  return catalogProviders().get(provider)
+export function catalogProvider(provider: string, route?: Pick<RouteCatalogRequest, 'api' | 'baseURL'>): Provider | undefined {
+  const installed = catalogProviders().get(provider)
+  if (provider === 'subq' && route?.api !== undefined && route.baseURL !== undefined
+    && route.baseURL.replace(/\/+$/, '') !== installed?.baseUrl) return undefined
+  return installed
 }
 
 /**
- * Every provider route the installed pi-ai catalog ships and this adapter
- * serves: a provider whose catalog lists models but no chat model is left out.
+ * Every catalog route except providers that list exclusively non-chat models.
  * @returns the catalog provider ids, in catalog order.
  */
 export function catalogProviderIds(): readonly string[] {
@@ -230,11 +224,11 @@ export function catalogProviderIds(): readonly string[] {
 /**
  * The installed catalog models for one route, indexed by model id.
  * @param provider - provider route key.
+ * @param route - Protocol and endpoint supplied by the caller.
  * @returns catalog models by id; empty for a route {@link catalogProvider} does not return.
  */
-export function catalogModels(provider: string): Map<string, Model<Api>> {
-  if (!catalogProviders().has(provider)) return new Map()
-  const models = getBuiltinModels(provider as BuiltinProvider) as Model<Api>[]
+export function catalogModels(provider: string, route?: Pick<RouteCatalogRequest, 'api' | 'baseURL'>): Map<string, Model<Api>> {
+  const models = catalogProvider(provider, route)?.getModels() ?? []
   return new Map(models.map(model => [model.id, model]))
 }
 
@@ -970,8 +964,8 @@ export function resolveRouteModels(
   validation: 'strict' | 'deferred' = 'strict',
 ): RouteCatalog {
   const { provider } = request
-  const defaults = catalogModels(provider)
-  const providerBaseUrl = catalogProvider(provider)?.baseUrl
+  const defaults = catalogModels(provider, request)
+  const providerBaseUrl = catalogProvider(provider, request)?.baseUrl
   // An absent `models` key and an empty one are the same request: the config
   // schema materializes `[]` for the absent case, and an empty catalog could
   // serve no request anyway, so both mean "serve the installed catalog".

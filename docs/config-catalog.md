@@ -3023,7 +3023,7 @@ export interface Config {
 export interface PiAiProviderProfile {
   /** Credential reference (environment-variable name) resolved per request through `ctx.credentials`. */
   apiKeyEnv?: string
-  /** Name shown by configuration surfaces; defaults to the route key. */
+  /** Label shown in settings and model selectors. Defaults to the catalog label or route key. */
   displayName?: string
   /**
    * Wire protocol every model on this route speaks. Omission keeps each
