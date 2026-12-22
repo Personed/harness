@@ -106,6 +106,7 @@ test('real Web login, WebSocket upgrade and signed session across a restart', as
     assert.equal(health.status, 200)
     assert.equal(health.body, 'ok\n')
     assert.equal((await send(port, '/data/login.txt')).status, 404)
+    assert.equal((await send(port, '/_vertra/deepseek')).status, 401)
     assert.equal((await send(port, '/')).status, 401)
     assert.equal((await send(port, '/?token=invalid')).status, 401)
     assert.equal((await send(port, '/api/remote.mux')).status, 401)
@@ -119,6 +120,12 @@ test('real Web login, WebSocket upgrade and signed session across a restart', as
     const [setCookie] = login.headers['set-cookie']
     for (const flag of ['HttpOnly', 'SameSite=Strict', 'Secure']) assert.ok(setCookie.includes('; ' + flag))
     cookie = setCookie.split(';')[0]
+    const viewer = await send(port, '/_vertra/deepseek', { cookie })
+    assert.equal(viewer.status, 200)
+    assert.match(viewer.body, /Abrir navegador temporário/)
+    assert.match(viewer.headers['content-security-policy'], /frame-ancestors 'none'/)
+    assert.match(viewer.headers['cache-control'], /no-store/)
+    assert.ok(!viewer.body.includes(token))
     const page = await send(port, '/', { cookie })
     assert.equal(page.status, 200)
     assert.ok(!page.body.includes(token))
