@@ -1,0 +1,81 @@
+diff --git a/node_modules/@deepseek-ai/dsh-upstream-skills/lib/index.js b/node_modules/@deepseek-ai/dsh-upstream-skills/lib/index.js
+--- a/node_modules/@deepseek-ai/dsh-upstream-skills/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-upstream-skills/lib/index.js
+@@ -12 +11,0 @@
+-import { pipeline } from "node:stream/promises";
+@@ -41,50 +40,25 @@
+-	let failure;
+-	const fail = (error) => {
+-		failure ??= error;
+-		archive.destroy(failure);
+-	};
+-	const { t: list } = await import("tar");
+-	const parser = list({
+-		strict: true,
+-		onReadEntry: (entry) => {
+-			if (failure !== void 0) return;
+-			const segments = entry.path.replace(/\/$/u, "").split("/");
+-			if (segments.some((segment) => segment === "" || segment === "." || segment === ".." || segment.includes("\\"))) {
+-				fail(/* @__PURE__ */ new Error(`the archive holds the unsafe path ${entry.path}`));
+-				return;
+-			}
+-			const [top, ...rest] = segments;
+-			root ??= top;
+-			if (top !== root) {
+-				fail(/* @__PURE__ */ new Error(`the archive holds ${entry.path} outside its top-level directory ${String(root)}`));
+-				return;
+-			}
+-			const path = rest.join("/");
+-			if (rest.length === 0 || !isKept(selection, path) || entry.type === "Directory") return;
+-			if (!FILE_TYPES.has(entry.type)) {
+-				fail(/* @__PURE__ */ new Error(`the archive holds ${path} as a ${entry.type}, not a regular file`));
+-				return;
+-			}
+-			if (seen.has(path)) {
+-				fail(/* @__PURE__ */ new Error(`the archive holds ${path} twice`));
+-				return;
+-			}
+-			seen.add(path);
+-			bytes += entry.size;
+-			if (bytes > maxBytes) {
+-				fail(/* @__PURE__ */ new Error(`the kept files of the archive exceed ${String(maxBytes)} bytes`));
+-				return;
+-			}
+-			const chunks = [];
+-			entry.on("data", (chunk) => {
+-				chunks.push(chunk);
+-			});
+-			entry.on("end", () => {
+-				files.set(path, Buffer.concat(chunks));
+-			});
+-		}
+-	});
+-	try {
+-		await pipeline(archive, parser);
+-	} catch (error) {
+-		throw failure ?? error;
++	const { entries } = await import("tar");
++	for await (const entry of entries(archive, { strict: true })) {
++		const segments = entry.path.replace(/\/$/u, "").split("/");
++		if (segments.some((segment) => segment === "" || segment === "." || segment === ".." || segment.includes("\\"))) {
++			throw new Error(`the archive holds the unsafe path ${entry.path}`);
++		}
++		const [top, ...rest] = segments;
++		root ??= top;
++		if (top !== root) {
++			throw new Error(`the archive holds ${entry.path} outside its top-level directory ${String(root)}`);
++		}
++		const path = rest.join("/");
++		if (rest.length === 0 || !isKept(selection, path) || entry.type === "Directory") continue;
++		if (!FILE_TYPES.has(entry.type)) {
++			throw new Error(`the archive holds ${path} as a ${entry.type}, not a regular file`);
++		}
++		if (seen.has(path)) {
++			throw new Error(`the archive holds ${path} twice`);
++		}
++		seen.add(path);
++		bytes += entry.size;
++		if (bytes > maxBytes) {
++			throw new Error(`the kept files of the archive exceed ${String(maxBytes)} bytes`);
++		}
++		files.set(path, Buffer.from(await entry.bytes()));

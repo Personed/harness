@@ -1,0 +1,4 @@
+# A server container has no graphical session or XDG Documents directory.
+- id: workspace-controller
+  config:
+    documentsDirectory: !!js process.cwd()
