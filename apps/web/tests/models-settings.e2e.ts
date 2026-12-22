@@ -125,6 +125,11 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     const options = await pick.locator('option').allTextContents()
     expect(options).toContain('anthropic')
     expect(options).toContain('minimax-cn')
+    for (const [id, env] of [['nvidia', 'NVIDIA_API_KEY'], ['subq', 'SUBQ_API_KEY']] as const) {
+      await pick.selectOption(id)
+      const key = dialog.getByRole('textbox', { name: 'API 密钥', exact: true })
+      await expect.poll(() => key.getAttribute('placeholder')).toContain(env)
+    }
     await pick.selectOption('openai-codex')
     await expect.poll(async () => dialog.getByRole('textbox', { name: 'API 密钥', exact: true }).count(), { timeout: 10_000 }).toBe(0)
     expect(await dialog.getByRole('button', { name: '认证说明', exact: true }).count()).toBe(0)

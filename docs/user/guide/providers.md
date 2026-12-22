@@ -16,7 +16,9 @@ With a key saved and the default endpoint, DeepSeek's models follow the list the
 
 ## Add a third-party provider
 
-Choose **Add model provider**. The card opens on **Third-party model provider**: pick a provider dsh ships with — the list shows provider ids such as `anthropic`, `openai`, `moonshotai` for Kimi, or `zai` for GLM — enter its API key, and save. The installed catalog supplies the endpoint, protocol, and model list.
+Choose **Add model provider**. On the **Third-party model provider** card, select a provider, enter its API key, and save. Some providers appear under their route ids, such as `moonshotai` for Kimi and `zai` for GLM. The built-in catalog supplies the endpoint, protocol, and model list.
+
+Select **NVIDIA NIM** for the `nvidia` route or **SubQ** for `subq`. If you already set `NVIDIA_API_KEY` or `SUBQ_API_KEY` in the environment where dsh runs, leave the corresponding key field empty and save. For SubQ, choose `subq-savant-latest` in the model picker or select a specific version available to your account.
 
 The authentication **?** explains saved-credential priority and environment fallbacks. Leave the key blank to use a saved credential or try the listed environment variables. A green hint identifies a detected environment variable. A yellow hint means no credential variable was detected; enter an API key or configure the listed variable. An unconfirmed hint means the status read failed. Detection does not validate the credential or test the connection. Provider-managed credential files, including AWS profiles and Google application-default credentials, are outside this check. Providers without native key authentication, such as `openai-codex`, show no key field unless the profile explicitly names a credential reference.
 

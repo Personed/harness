@@ -37,6 +37,10 @@ kind: "package-reference"
 
 每个 profile 都可以设置 `retryPolicy`；省略时使用 normal mode、最多重试五次。`apiKeyEnv` 是按请求经 harness 凭据 seam 解析的凭据引用，因此配置文件绝不包含密钥；解析为空的引用会让请求以 `MISSING_CREDENTIAL` 失败。省略它会让路由保持已配置但无密钥（configured-but-keyless）状态，对已安装目录路由而言即交由 pi-ai 提供方原生的环境发现。
 
+**NVIDIA NIM** 沿用 pi-ai 的 `nvidia` 路由和模型目录，默认使用 `NVIDIA_API_KEY` 和 `https://integrate.api.nvidia.com/v1`。**SubQ** 使用 `subq` 路由、`SUBQ_API_KEY` 和 `https://api.subq.ai/v1`。在下方的 `providers` 中加入 `nvidia: {}` 或 `subq: {}` 即可启用相应的默认配置。模型目录在本地读取。选择模型发起请求时，适配器会将消息、所含图片和工具数据发送到配置的端点。移除路由即可停用，已保存的凭据需单独清除。
+
+[SubQ Savant](https://docs.subq.ai/using-the-api/models/) 支持 `subq-savant-latest`、`subq-savant-1.4` 和 `subq-savant-1.5`，各版本的访问权限取决于账号。其 [Chat Completions API](https://docs.subq.ai/endpoints/chat-completions-api) 支持 `low`、`high` 和 `max` 三档推理强度，温度固定为 1。适配器将加密的推理内容保存在重放元数据中，供同一模型继续对话时使用。Snap 使用单独的 Decisions API，因此聊天目录未收录它。已有的 `subq` 路由若显式指定了 `api` 且 `baseURL` 指向其他端点，则继续使用手动声明的模型和认证配置。
+
 ```yaml
 - name: '@deepseek-ai/dsh-llm-pi-ai'
   config:
@@ -79,7 +83,7 @@ kind: "package-reference"
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `apiKeyEnv` | 无 | 按请求解析的凭据引用；省略时交由 pi-ai 环境发现 |
-| `displayName` | 提供方名 | 选择器界面显示的标签 |
+| `displayName` | 目录标签或路由键 | 选择器界面显示的标签 |
 | `api` | 目录协议 | 协议格式；仅目录不提供的路由需要 |
 | `baseURL` | 目录端点 | 路由上所有模型的端点 |
 | `models` | 已安装目录 | 整体替换路由目录；每个条目从已安装模型取默认值 |
@@ -196,6 +200,7 @@ Config 更新严格验证发生变化的 provider。初始加载将已存储的�
 | [`src/registry.ts`](src/registry.ts) | `ctx.piAiProviders`：各提供方条目添加的路由，按组合后的条目列表排序 |
 | [`src/provider-row.ts`](src/provider-row.ts) | 提供方条目插件，以 `@deepseek-ai/dsh-llm-pi-ai/provider` 导出 |
 | [`src/config.ts`](src/config.ts) | Profile schema、解析与可服务性校验 |
+| [`src/catalog-providers.ts`](src/catalog-providers.ts) | 运行时和认证元数据生成器共用的提供方定义 |
 | [`src/catalog.ts`](src/catalog.ts) | 已安装目录集成与漂移门禁 |
 | [`src/provider-data.ts`](src/provider-data.ts) | 配置界面使用的认证与端点生成数据 |
 | [`src/models.ts`](src/models.ts) | 基于 pi-ai 窄入口的 model collection、静态 provider 与 reasoning level |

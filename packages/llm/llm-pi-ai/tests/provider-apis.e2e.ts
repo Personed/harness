@@ -19,10 +19,11 @@ import type { PiAiReplayResponse } from '../src/replay.ts'
 import { assemble, type AssembledResult } from './assemble.ts'
 
 interface ProviderCase {
-  provider: 'openai' | 'anthropic'
-  api: 'openai-responses' | 'anthropic-messages'
+  provider: 'openai' | 'anthropic' | 'nvidia' | 'subq'
+  api: 'openai-responses' | 'anthropic-messages' | 'openai-completions'
   model: string
-  apiKey?: string
+  apiKeyEnv: string
+  maxTokens?: number
   baseURL?: string
   headers?: Record<string, string>
 }
@@ -31,7 +32,6 @@ const openAIBaseURL = process.env.DSH_PI_AI_OPENAI_BASE_URL
 const azureOpenAIKey = process.env.AZURE_OPENAI_API_KEY
 // Strictly ANTHROPIC_*: the DeepSeek endpoint does not serve the anthropic-messages
 // protocol, so falling back to DEEPSEEK_API_KEY turns the keyless skip into a 404.
-const anthropicApiKey = process.env.ANTHROPIC_API_KEY
 const anthropicBaseURL = process.env.DSH_PI_AI_ANTHROPIC_BASE_URL
 
 const providerCases: ProviderCase[] = [
@@ -39,8 +39,9 @@ const providerCases: ProviderCase[] = [
     provider: 'openai',
     api: 'openai-responses',
     model: process.env.DSH_PI_AI_OPENAI_MODEL ?? 'gpt-5.5',
+    apiKeyEnv: 'AZURE_OPENAI_API_KEY',
     ...azureOpenAIKey
-      ? { apiKey: azureOpenAIKey, headers: { 'api-key': azureOpenAIKey, Authorization: '' } }
+      ? { headers: { 'api-key': azureOpenAIKey, Authorization: '' } }
       : {},
     ...openAIBaseURL ? { baseURL: openAIBaseURL } : {},
   },
@@ -48,8 +49,22 @@ const providerCases: ProviderCase[] = [
     provider: 'anthropic',
     api: 'anthropic-messages',
     model: process.env.DSH_PI_AI_ANTHROPIC_MODEL ?? 'claude-opus-4-8',
-    ...anthropicApiKey === undefined ? {} : { apiKey: anthropicApiKey },
+    apiKeyEnv: 'ANTHROPIC_API_KEY',
     ...anthropicBaseURL === undefined ? {} : { baseURL: anthropicBaseURL },
+  },
+  {
+    provider: 'nvidia',
+    api: 'openai-completions',
+    apiKeyEnv: 'NVIDIA_API_KEY',
+    model: process.env.DSH_PI_AI_NVIDIA_MODEL ?? 'nvidia/nemotron-3-ultra-550b-a55b',
+    maxTokens: 8192,
+  },
+  {
+    provider: 'subq',
+    api: 'openai-completions',
+    apiKeyEnv: 'SUBQ_API_KEY',
+    model: process.env.DSH_PI_AI_SUBQ_MODEL ?? 'subq-savant-latest',
+    maxTokens: 32_768,
   },
 ]
 
@@ -61,7 +76,7 @@ async function harness(image?: StoredImageAttachment): Promise<Context> {
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(LlmPiAi, {
     providers: Object.fromEntries(providerCases.map(profile => [profile.provider, {
-      ...profile.apiKey === undefined ? {} : { apiKey: profile.apiKey },
+      apiKeyEnv: profile.apiKeyEnv,
       ...profile.baseURL === undefined ? {} : { baseURL: profile.baseURL },
       ...profile.headers === undefined ? {} : { headers: profile.headers },
     }])),
@@ -168,7 +183,7 @@ const lookupTool: ToolSchema = {
 }
 
 for (const profile of providerCases) {
-  describe.skipIf(profile.apiKey === undefined)(
+  describe.skipIf(!process.env[profile.apiKeyEnv])(
     `llm-pi-ai ${profile.provider} e2e (${profile.api})`,
     () => {
       it('streams text with usage and native replay metadata', async () => {
@@ -177,7 +192,7 @@ for (const profile of providerCases) {
           provider: profile.provider,
           model: profile.model,
           messages: ask('Reply with exactly the word: pong'),
-          maxTokens: 1024,
+          maxTokens: profile.maxTokens ?? 1024,
         })
 
         expectFinish(result, 'stop')
@@ -195,7 +210,7 @@ for (const profile of providerCases) {
           model: profile.model,
           messages: prompt,
           tools: [lookupTool],
-          maxTokens: 2048,
+          maxTokens: profile.maxTokens ?? 2048,
         })
 
         expectFinish(first, 'tool-calls')
@@ -218,7 +233,7 @@ for (const profile of providerCases) {
             }),
           ],
           tools: [lookupTool],
-          maxTokens: 2048,
+          maxTokens: profile.maxTokens ?? 2048,
         })
 
         expectFinish(second, 'stop')

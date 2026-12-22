@@ -24,7 +24,7 @@ export const builtinModels = notImplementedFail(MODULE, 'builtinModels')
 
 /**
  * Preview provider ids, in catalog order. This fixed subset must use valid
- * installed pi-ai identifiers so the adapter can attach authentication metadata.
+ * adapter catalog identifiers so the adapter can attach authentication metadata.
  */
 const BUILTIN_PROVIDER_IDS: readonly string[] = [
   'amazon-bedrock', 'ant-ling', 'anthropic', 'azure', 'baseten', 'cerebras',
@@ -32,7 +32,7 @@ const BUILTIN_PROVIDER_IDS: readonly string[] = [
   'google', 'google-vertex', 'groq', 'huggingface', 'kimi-coding', 'minimax', 'minimax-cn',
   'mistral', 'moonshotai', 'moonshotai-cn', 'nvidia', 'openai', 'openai-codex', 'opencode',
   'opencode-go', 'openrouter', 'qwen-token-plan', 'qwen-token-plan-cn',
-  'qwen-token-plan-individual', 'qwen-token-plan-individual-cn', 'together',
+  'qwen-token-plan-individual', 'qwen-token-plan-individual-cn', 'subq', 'together',
   'vercel-ai-gateway', 'xai', 'xiaomi', 'xiaomi-token-plan-ams', 'xiaomi-token-plan-cn',
   'xiaomi-token-plan-sgp', 'zai', 'zai-coding-cn',
 ]
@@ -50,7 +50,7 @@ export function builtinProviders(): unknown[] {
     id,
     name: id,
     auth: { apiKey: { type: 'api-key' } },
-    models: [],
+    getModels: getBuiltinModels,
   }))
 }
 

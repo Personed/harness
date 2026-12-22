@@ -37,6 +37,10 @@ Choose this adapter when the same composition serves several providers, when a r
 
 Each profile may set a `retryPolicy`; omission uses normal mode with five retries. `apiKeyEnv` is a credential reference resolved per request through the harness credential seam, so no secret enters the configuration file; a reference that resolves to nothing fails the request with `MISSING_CREDENTIAL`. Omitting it leaves the route configured-but-keyless, which for an installed catalog route defers to pi-ai's provider-native ambient discovery.
 
+**NVIDIA NIM** keeps pi-ai's `nvidia` route and model catalog, with `NVIDIA_API_KEY` and `https://integrate.api.nvidia.com/v1` as defaults. **SubQ** uses `subq`, `SUBQ_API_KEY`, and `https://api.subq.ai/v1`. Add `nvidia: {}` or `subq: {}` under `providers` below to enable the corresponding defaults. Catalog lookup is local. Requests to a selected model send messages, included images, and tool data to the configured endpoint. Remove the route to disable it and clear saved credentials separately.
+
+[SubQ Savant](https://docs.subq.ai/using-the-api/models/) offers `subq-savant-latest`, `subq-savant-1.4`, and `subq-savant-1.5`, subject to account access. Its [Chat Completions API](https://docs.subq.ai/endpoints/chat-completions-api) accepts `low`, `high`, and `max` reasoning effort at a fixed temperature of 1. The adapter keeps encrypted reasoning in replay metadata for follow-up requests to the same model. Snap uses the separate Decisions API and is absent from the chat catalog. Existing `subq` routes that specify `api` and point `baseURL` at another endpoint keep their manually declared models and authentication.
+
 ```yaml
 - name: '@deepseek-ai/dsh-llm-pi-ai'
   config:
@@ -79,7 +83,7 @@ Each profile may set a `retryPolicy`; omission uses normal mode with five retrie
 | Field | Default | Meaning |
 |---|---|---|
 | `apiKeyEnv` | absent | Credential reference resolved per request; omission defers to pi-ai ambient discovery |
-| `displayName` | provider name | Label shown by selector surfaces |
+| `displayName` | catalog label or route key | Label shown by selector surfaces |
 | `api` | catalog protocol | Wire protocol; only needed for routes the catalog does not supply |
 | `baseURL` | catalog endpoint | Endpoint of every model on the route |
 | `models` | installed catalog | Replaces the route's catalog wholesale; each entry defaults from the installed model |
@@ -196,6 +200,7 @@ This event covers inference calls with or without a Session id, including auxili
 | [`src/registry.ts`](src/registry.ts) | `ctx.piAiProviders`: the routes that provider rows add, ordered by the composed entry list |
 | [`src/provider-row.ts`](src/provider-row.ts) | The provider row plugin, exported as `@deepseek-ai/dsh-llm-pi-ai/provider` |
 | [`src/config.ts`](src/config.ts) | Profile schema, resolution, and serviceability checks |
+| [`src/catalog-providers.ts`](src/catalog-providers.ts) | Provider definitions shared by the runtime and auth metadata generator |
 | [`src/catalog.ts`](src/catalog.ts) | Installed-catalog integration and drift gates |
 | [`src/provider-data.ts`](src/provider-data.ts) | Generated authentication and endpoint metadata for configuration surfaces |
 | [`src/models.ts`](src/models.ts) | Model collections, static providers, and reasoning levels over narrow pi-ai entry points |

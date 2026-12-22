@@ -20,6 +20,12 @@ import { sourceModules } from './composition.ts'
 import { closeMockServers, mockServer, textEvents } from './mock-server.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
+declare module '@deepseek-ai/dsh-llm/types' {
+  interface LlmRequestPurposeMap {
+    'test-provider-check': true
+  }
+}
+
 /** One text block, then a tool call truncated by the output-token ceiling. */
 const truncatedToolCallEvents = [
   '{"choices":[{"delta":{"role":"assistant","content":""},"index":0,"finish_reason":null}]}',
@@ -130,6 +136,53 @@ describe('llm-pi-ai real dormant composition', () => {
     const result = await assemble(ctx, { provider: 'deepseek', model: 'deepseek-flash', messages: [] })
     expect(result.message.content).toEqual([{ type: 'text', text: 'hello' }])
     expect(server.headers[0]?.authorization).toBe('Bearer key-from-store')
+  })
+
+  it.each([
+    { provider: 'nvidia', name: 'NVIDIA NIM', env: 'NVIDIA_API_KEY', url: 'https://integrate.api.nvidia.com/v1' },
+    { provider: 'subq', name: 'SubQ', env: 'SUBQ_API_KEY', url: 'https://api.subq.ai/v1' },
+  ])('offers $name before activation and authenticates its chat catalog through settings', async ({ provider, name, env, url }) => {
+    vi.stubEnv(env, 'test-environment-key')
+    const server = await mockServer([{ events: textEvents }, { events: textEvents }])
+    const { ctx, settingsPath } = await loadComposition()
+    expect(ctx.llm.listProviders()).toEqual([])
+    expect(ctx.llm.listConfigurableProviders().filter(entry => entry.provider === provider)).toEqual([{
+      provider, displayName: name, settingsNs: 'llm-pi-ai', settingsPath: ['providers', provider],
+      declared: false, defaultBaseURL: url, nativeAuth: { env: [env], oauth: false },
+    }])
+    const models = await ctx.llm.discoverModels('llm-pi-ai', { provider })
+    const model = models[0]!.id
+    await writeFile(settingsPath, [
+      '- id: llm-pi-ai', '  config:', '    providers:', `      ${provider}:`, `        baseURL: ${server.url}/v1`, '',
+    ].join('\n'))
+    await vi.waitFor(() => {
+      expect(ctx.llm.listProviders()).toEqual([{ id: provider, name }])
+    }, { timeout: 5000 })
+    expect((await ctx.llm.listModels(provider)).map(entry => entry.id)).toEqual(models.map(entry => entry.id))
+    const messages = [createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Hello' }] })]
+    const request = { provider, model, messages, maxTokens: 2048 }
+    const seen: LlmPiAi.PiAiRequestHeaderContext[] = []
+    ctx.on('llm-pi-ai/request-headers', (input, _headers, next) => {
+      seen.push(input)
+      return next()
+    })
+    expect((await assemble(ctx, { ...request, purpose: 'test-provider-check' })).finish).toEqual({ kind: 'stop' })
+    expect(seen).toEqual([{ provider, model, baseURL: `${server.url}/v1`, purpose: 'test-provider-check' }])
+    expect(server.requests[0]).not.toHaveProperty('purpose')
+    expect(server.headers[0]?.authorization).toBe('Bearer test-environment-key')
+    expect(server.requests[0]).toMatchObject({ model, stream: true, max_tokens: 2048 })
+    expect(server.requests[0]).not.toHaveProperty('max_completion_tokens')
+
+    await expect(ctx.authorization.begin({
+      key: recordKeyFor(provider), method: 'api-key',
+      interaction: { notify: () => {}, prompt: (prompt) => {
+        expect(prompt.kind).toBe('secret')
+        return Promise.resolve('test-saved-key')
+      } },
+    })).resolves.toEqual({ status: 'authorized' })
+    expect((await assemble(ctx, request)).finish).toEqual({ kind: 'stop' })
+    expect(server.headers[1]?.authorization).toBe('Bearer test-saved-key')
+    expect(server.paths).toEqual(['/v1/chat/completions', '/v1/chat/completions'])
   })
 
   it('offers OpenAI sign-in by API key only, while other subscription logins stay', async () => {
