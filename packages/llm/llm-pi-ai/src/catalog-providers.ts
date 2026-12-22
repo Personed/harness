@@ -48,10 +48,10 @@ function subqProvider(): Provider {
     baseUrl: SUBQ_BASE_URL,
     auth: { apiKey: {
       name: 'SubQ API key',
-      async login({ prompt, signal }) {
-        signal.throwIfAborted()
-        const key = await prompt({ type: 'secret', message: 'Enter SubQ API key' })
-        signal.throwIfAborted()
+      async login(session) {
+        session.signal.throwIfAborted()
+        const key = await session.prompt({ type: 'secret', message: 'Enter SubQ API key' })
+        session.signal.throwIfAborted()
         return { type: 'api_key', key }
       },
       async resolve({ ctx, credential, signal }) {
