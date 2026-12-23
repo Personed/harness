@@ -50,11 +50,25 @@ Saved model selections override the composition default. The settings card accep
 
 **Settings → Dreaming** is off by default for each workspace. Check the provider endpoints, authorize configured remote models and save before running. Manual uses one model. Automatic prefers the first model for short batches and the second for batches of 4,000 bytes or more. Economy tries the lowest operator-supplied blended USD rate per million tokens first. Only Automatic and Economy retry temporary failures on other authorized routes.
 
-Select **Dream now** or schedule one daily batch after an idle interval. The Host must be online. Defaults are 03:00 in São Paulo and 30 minutes idle. Review suggestions and their sources under **Memories**. Approving a replacement archives the earlier approved item on that topic. Skill ideas are review notes only. Enable **Use approved memories in conversations** separately to add context to future turns on authorized models. Deleting a memory preserves existing chat history, including context already added before a model switch.
+Select **Dream now** or schedule one daily batch after an idle interval. The Host must be online. Defaults are 03:00 in São Paulo and 30 minutes idle. Review suggestions and their sources under **Memories**. Approving a replacement archives the earlier approved item on that topic. Download an approved skill suggestion as `SKILL.md` for manual review and installation. Enable **Use approved memories in conversations** separately to add context to future turns on authorized models. Deleting a memory preserves existing chat history, including context already added before a model switch.
 
 The Host stores workspace records in the `dreaming` storage domain. The 30-day default window covers source selection, pending and archived items and up to 50 journal entries. Approved facts persist until removed or archived. Check **Dream Journal** for attempts and usage. From a checkout, run `node --test packages/bundle/web-app/tests/dreaming.test.mjs` to exercise collection, routing, review and scheduling without credentials.
 
 Each authorized model can receive excerpts of your recent messages at its configured endpoint. Examples include DeepSeek API at `api.deepseek.com`, SubQ at `api.subq.ai` and NVIDIA NIM at `integrate.api.nvidia.com` with their default settings. The [DeepSeek request metadata rules](../../../docs/deepseek-llm-api-wire-extensions.md) still apply. Cancel any running job, turn off **Enable Dreaming** and save to stop future analysis and recall. This leaves stored items available under **Memories** for review or deletion and cannot undo past transmissions.
+
+Open **Memories** from the sidebar for a 24-hour report from the saved journal. Filter by workspace, topic or review status. Marking a conversation private permanently excludes it from collection and recall in that workspace and deletes memories derived from it. The original conversation remains.
+
+Sharing an approved preference makes it eligible for recall in other workspaces that explicitly accept shared preferences. Both must enable Dreaming and authorize the same provider and model. Local facts take precedence. Editing a shared preference revokes sharing.
+
+Text search stays in the browser. For optional semantic search, set `HARNESS_EMBEDDING_URL` to a complete HTTPS OpenAI-compatible embeddings endpoint and supply `HARNESS_EMBEDDING_MODEL` and `HARNESS_EMBEDDING_KEY`. Each confirmation sends the query and eligible approved non-skill texts from that workspace. Vectors are discarded after ranking. Charges are separate from the daily token allowance.
+
+### GitHub
+
+Open **GitHub** and enter an owner and repository. Public browsing works without credentials. Set `HARNESS_GITHUB_TOKEN` on a trusted single-user Host to list repositories and access private data. Restrict read access to the needed repositories, contents, issues, pull requests and Actions. Enable contents or pull request writes only for publishing. Processes on the Host may be able to read its environment.
+
+Review a diff or a failed job. The Actions list can refresh once a minute while visible. Issues and failures can populate an unsent chat draft. Inspect untrusted text before sending. Git creates separate worktrees under `HARNESS_GIT_ROOT` or the `github` directory in the Host data directory. Keep their shared repository together. Open only trusted projects.
+
+Commit in the worktree. Confirm the branch and clean commit before pushing. The panel blocks pushes to the default branch, `main`, `master` and `vertra`. Compare published branches, check the preview and edit the Portuguese draft before confirming PR creation. Check full changes and merge on GitHub. Run `node --test packages/bundle/web-app/tests/studio.test.mjs` to verify the local workflow with a disposable repository.
 
 ### Configuration
 
