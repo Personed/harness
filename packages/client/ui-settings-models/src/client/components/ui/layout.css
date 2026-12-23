@@ -1,0 +1,9 @@
+/* Tailwind layout only. The Harness theme owns colors, elevation and control sizes. */
+@theme inline {
+  --spacing: 4px;
+  --container-sm: 24rem;
+}
+.row { @apply flex w-full min-w-0 items-center justify-between gap-2; }
+.label { @apply flex min-w-0 items-center gap-2; }
+.text { @apply truncate; }
+.demo { @apply w-full max-w-sm; }

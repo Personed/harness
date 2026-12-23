@@ -27,7 +27,7 @@ import {
   assertFixtureInventory, captureStableAria, compareOrRefreshGolden,
   launchWebScaffold, watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
-import { openSettings, ZH_BROWSER_LOCALE, saveFailureShot } from './support.ts'
+import { openSettings, pickProvider, ZH_BROWSER_LOCALE, saveFailureShot } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/models-settings', import.meta.url))
 const EMPTY_EXPECTED = join(SNAPSHOT_DIR, 'empty.expected.md')
@@ -121,22 +121,28 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     expect(await modes.getByRole('tab', { name: '第三方模型提供商' }).getAttribute('aria-selected')).toBe('true')
     const pick = dialog.getByLabel('提供商', { exact: true })
     await pick.waitFor({ timeout: 10_000 })
-    await expect.poll(async () => pick.locator('option').count(), { timeout: 10_000 }).toBeGreaterThan(30)
-    const options = await pick.locator('option').allTextContents()
-    expect(options).toContain('anthropic')
-    expect(options).toContain('minimax-cn')
-    for (const [id, env] of [['nvidia', 'NVIDIA_API_KEY'], ['subq', 'SUBQ_API_KEY']] as const) {
-      await pick.selectOption(id)
+    await pick.click()
+    const list = page.getByRole('listbox')
+    await list.waitFor()
+    const options = await list.getByRole('option').allTextContents()
+    expect(options.length).toBeGreaterThan(30)
+    expect(options).toEqual(expect.arrayContaining(['anthropic', 'minimax-cn', 'NVIDIA NIM', 'SubQ']))
+    expect(options.filter(name => name === 'SubQ')).toHaveLength(1)
+    await page.keyboard.press('Escape')
+    await list.waitFor({ state: 'hidden' })
+    await expect.poll(() => pick.evaluate(button => button === document.activeElement)).toBe(true)
+    for (const [name, env] of [['NVIDIA NIM', 'NVIDIA_API_KEY'], ['SubQ', 'SUBQ_API_KEY']] as const) {
+      await pickProvider(dialog, name)
       const key = dialog.getByRole('textbox', { name: 'API 密钥', exact: true })
       await expect.poll(() => key.getAttribute('placeholder')).toContain(env)
     }
-    await pick.selectOption('openai-codex')
+    await pickProvider(dialog, 'openai-codex')
     await expect.poll(async () => dialog.getByRole('textbox', { name: 'API 密钥', exact: true }).count(), { timeout: 10_000 }).toBe(0)
     expect(await dialog.getByRole('button', { name: '认证说明', exact: true }).count()).toBe(0)
     expect(await dialog.textContent()).not.toMatch(/oauth/i)
     const nativeSnapshot = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(NATIVE_KEYLESS_EXPECTED, nativeSnapshot, MODE)
-    await pick.selectOption('minimax-cn')
+    await pickProvider(dialog, 'minimax-cn')
     await dialog.getByRole('textbox', { name: 'API 密钥', exact: true }).waitFor({ timeout: 10_000 })
     const snapshot = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(EMPTY_EXPECTED, snapshot, MODE)

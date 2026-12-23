@@ -2,7 +2,7 @@
 import { chromium } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { launchWebScaffold } from './scaffold.ts'
-import { openSettings, ZH_BROWSER_LOCALE } from './support.ts'
+import { openSettings, pickProvider, ZH_BROWSER_LOCALE } from './support.ts'
 
 it('drops a model directly into the middle of an inactive row gap', async () => {
   const scaffold = await launchWebScaffold()
@@ -15,7 +15,7 @@ it('drops a model directly into the middle of an inactive row gap', async () => 
   const dialog = page.getByRole('dialog', { name: '设置' })
   await dialog.getByRole('button', { name: '模型', exact: true }).click()
   await dialog.getByRole('button', { name: '添加模型提供商' }).click()
-  await dialog.getByLabel('提供商', { exact: true }).selectOption('minimax-cn')
+  await pickProvider(dialog, 'minimax-cn')
   await dialog.getByRole('button', { name: '保存', exact: true }).click()
   await dialog.getByRole('button', { name: '编辑 minimax-cn' }).click()
   for (let position = 1; position <= 3; position++) {

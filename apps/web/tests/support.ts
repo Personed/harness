@@ -8,6 +8,19 @@ import type { Browser, Locator, Page, Request } from 'playwright'
 import { expect, vi, type MockInstance } from 'vitest'
 import type { RegionRect } from '@deepseek-ai/dsh-client-web/src/window-drag/regions.ts'
 
+/**
+ * Select one catalog provider inside the Models dialog and its portaled list.
+ * @param dialog - Open Chinese settings dialog.
+ * @param label - Visible catalog name.
+ * @returns When the selection is displayed.
+ */
+export async function pickProvider(dialog: Locator, label: string): Promise<void> {
+  const trigger = dialog.getByRole('combobox', { name: '提供商', exact: true })
+  await trigger.click()
+  await dialog.page().getByRole('option', { name: label, exact: true }).click()
+  await expect.poll(() => trigger.textContent()).toBe(label)
+}
+
 /** The built page under test; `pnpm run test:web` rebuilds it before running. */
 export const DIST_INDEX = fileURLToPath(new URL('../dist/index.html', import.meta.url))
 
