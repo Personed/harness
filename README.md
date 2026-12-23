@@ -34,6 +34,22 @@ O workspace padrão é criado em `data/workspace/deepseek-harness/default-worksp
 
 O catálogo do SubQ oferece Savant, Savant 1.4 e Savant 1.5. A conta do provedor determina quais modelos podem responder. Perfis personalizados chamados `subq` com protocolo explícito e outro endereço continuam independentes.
 
+## Dreaming e memória por projeto
+
+O Dreaming começa desligado. Ele usa a conexão do Harness com os modelos remotos que você escolher. Não precisa de GPU, modelo local ou outra chave para o Dreaming.
+
+1. Abra **Configurações → Dreaming**, selecione o projeto e marque **Ativar Dreaming**. Adicione um ou mais modelos já configurados em **Modelos**. Confira os provedores e seus endereços antes de autorizar o envio de trechos do histórico.
+2. Escolha **Manual** para usar um único modelo. Em **Automático**, o primeiro recebe os lotes curtos e o segundo, se houver, recebe lotes a partir de 4.000 bytes. Em **Econômico**, informe a tarifa média de cada modelo em dólares por milhão de tokens. O Harness tenta primeiro a menor tarifa. Os dois últimos modos podem tentar outro modelo autorizado após falhas temporárias.
+3. Clique em **Salvar → Executar agora** ou habilite a execução diária. Por padrão, o agendamento espera até as 03h no fuso de São Paulo e 30 minutos de inatividade. O servidor precisa estar ligado. Cada execução analisa até 32 mensagens novas de turnos encerrados. Para continuar um histórico longo, execute novamente.
+4. Em **Memórias**, confira as origens, edite e aprove as sugestões que quiser guardar. Aprovar uma nova versão do mesmo assunto arquiva a anterior. Ideias de skills ficam apenas para consulta. Para incluir até cinco memórias aprovadas em novos turnos com os modelos autorizados, ative **Usar memórias aprovadas nas conversas** e salve.
+5. Consulte **Diário** para conferir os modelos usados, as tentativas, as origens e o consumo. O limite inicial de 50.000 tokens por projeto reinicia à meia-noite UTC. Antes de cada chamada, o Harness reserva uma estimativa e ajusta o consumo se o provedor informar o uso. O custo estimado pode diferir da fatura.
+
+O modelo recebe texto das suas mensagens no projeto, sem anexos, respostas do assistente ou resultados de ferramentas. O filtro de credenciais pode deixar passar dados sensíveis. Mantenha o Dreaming desligado em projetos cujo histórico não possa sair do servidor.
+
+Para interromper novas análises e a inclusão de memórias nas conversas, desmarque **Ativar Dreaming** e clique em **Salvar**. Se houver uma execução em andamento, cancele-a primeiro. O cancelamento não desfaz envios já feitos. As memórias ficam disponíveis para revisão e exclusão.
+
+Preserve `data/dsh/` nas atualizações. A janela inicial de 30 dias limita a leitura do histórico, as sugestões pendentes, os itens arquivados e o diário de até 50 execuções. Memórias aprovadas ficam até você removê-las ou arquivá-las. Excluir uma memória preserva as conversas originais e os trechos que já entraram no contexto, inclusive se você trocar de modelo.
+
 ## Entrar com a conta DeepSeek
 
 1. Em um navegador com teclado, abra a URL do Harness. Se chegou por um link externo, clique em **Abrir o Harness**. Pause tarefas pesadas durante a autorização.

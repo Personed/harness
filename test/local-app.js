@@ -21,7 +21,7 @@ async function listen(server) {
   return server.address().port
 }
 
-export async function localApp(t, { timeout = 30000 } = {}) {
+export async function localApp(t, { timeout = 30000, extraPatch = '', extraEnv = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'vertra-check-'))
   const counts = { init: 0, cancel: 0, exchange: 0, models: 0, outside: 0 }
   let child, init, exit, output = '', mode = 'normal'
@@ -90,6 +90,7 @@ export async function localApp(t, { timeout = 30000 } = {}) {
     for (const server of [platform, trap]) { server.close(); server.closeAllConnections() }
     rmSync(dir, { recursive: true, force: true })
   })
+  symlinkSync(join(root,'dreaming'), join(dir,'dreaming'), 'dir')
   symlinkSync(join(root,'node_modules'), join(dir, 'node_modules'), 'dir')
   for (const path of ['index.js', 'proxy.js', 'package.json']) copyFileSync(join(root, path), join(dir, path))
   writeFileSync(join(dir, 'test-worker.js'), 'import { serve } from "' + moduleUrl('browser') + '"\nserve("' + issuer + '")\n')
@@ -105,10 +106,10 @@ export async function localApp(t, { timeout = 30000 } = {}) {
       '- id: deepseek-account','  config:', '    allowLoopbackHttp: true',
       '    platformOrigin: ' + issuer, '    inferenceOrigin: ' + issuer, '    harnessOrigin: ' + issuer,
       '- id: llm-deepseek-account', '  config:', '    baseURL: ' + issuer, '',
-    ].join('\n'))
+    ].join('\n') + extraPatch)
   async function start() {
     child = spawn(process.execPath, [join(dir, 'index.js')], { cwd: dir, env: {
-      HOME: dir, TMPDIR: dir, PORT: String(port), DSH_PUBLIC_URL: origin, PATH: process.env.PATH,
+      ...extraEnv, HOME: dir, TMPDIR: dir, PORT: String(port), DSH_PUBLIC_URL: origin, PATH: process.env.PATH,
     } })
     exit = once(child, 'exit')
     for (const s of [child.stdout, child.stderr]) s.on('data', chunk => { output += chunk })
