@@ -13,7 +13,7 @@ export async function workerZip(ram) {
   const entries = Object.create(null)
   for (const path of [
     'LICENSE', 'index.js', 'package.json', 'package-lock.json', 'vertra.patch.yml',
-    'multi/common.js', 'multi/worker.js', 'multi/runtime.js', '.npmrc', 'multi/install.js', 'multi/postinstall.js',
+    'multi/common.js', 'multi/worker.js', 'multi/runtime.js', '.npmrc', 'multi/install.js', 'multi/postinstall.js', 'multi/dependencies.js',
     'components/build.js',
     'components/ui/layout.css',
     'components/ui/model-selector.tsx',

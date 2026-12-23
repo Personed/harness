@@ -1,16 +1,15 @@
-import { existsSync, readFileSync, readdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 
 const root = join(import.meta.dirname,'..')
 export const marker = join(root,'node_modules/.harness-ready')
 export function installStamp() {
   const hash = createHash('sha256')
-  for (const name of ['package-lock.json','multi/postinstall.js','login/install.js','components/build.js',
+  for (const name of ['package-lock.json','multi/postinstall.js','multi/dependencies.js','login/install.js','components/build.js',
     ...['patches','components/ui'].flatMap(d=>readdirSync(join(root,d)).filter(p=>!['layout.module.css','demo.tsx'].includes(p)).sort().map(p=>join(d,p)))])
     hash.update(name).update(readFileSync(join(root,name)))
   return hash.digest('hex')
@@ -35,12 +34,8 @@ export async function prepareWorker(port) {
   await once(busy,'listening')
   try {
     console.log('Preparando as dependências exclusivas do ambiente.')
-    // Cached tarballs bypass the HTTP connection limit and npm may unpack the
-    // full dependency graph in parallel. Keep this installation cache isolated.
-    const cache=mkdtempSync(join(tmpdir(),'harness-install-'))
-    try {
-      await run('npm',['ci','--include=dev','--no-audit','--no-fund','--maxsockets=2','--cache',cache],{HARNESS_DEFER_BUILD:'1'})
-    } finally { rmSync(cache,{recursive:true,force:true}) }
+    await run(process.execPath,['--max-old-space-size=100','multi/dependencies.js'])
+    await run('npm',['rebuild','--include=dev','--offline','--no-audit','--no-fund'],{HARNESS_DEFER_BUILD:'1'})
     await run(process.execPath,['multi/postinstall.js'])
     if (!existsSync(marker)) throw Error('Instalação incompleta.')
   } finally {

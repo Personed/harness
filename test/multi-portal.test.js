@@ -126,7 +126,11 @@ test('a rotated key cannot attach to a different volume or return its previous o
   const change=await action('rotate',a.uid)
   const next=change.json.setup.MULTI_WORKER_KEY
   assert.notEqual(next,a.key)
-  assert.equal((await a.instance.request('/',null,browser.cookie)).status,403)
+  // A request racing the watchdog is rejected with 403 before teardown,
+  // or 401 if the watchdog has already cleared the invalidated session.
+  const denied=await a.instance.request('/',null,browser.cookie)
+  assert.ok([401,403].includes(denied.status))
+  assert.equal((await a.instance.request('/',null,browser.cookie)).status,401)
   const old=await send(f.port,site,'/internal/worker',{action:'identify'},null,{origin:'',authorization:'Bearer '+a.key})
   assert.equal(old.status,403)
   const mismatch=await f.launch(1,next)
