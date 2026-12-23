@@ -16,6 +16,9 @@
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <sys/socket.h>
+#include <sys/ioctl.h>
+void supply_terminals(int);
 
 static void fail(const char *stage) {
   perror(stage);
@@ -97,15 +100,23 @@ static int supervise(char **command) {
   if (sigaction(SIGTERM,&sa,NULL) || sigaction(SIGINT,&sa,NULL) ||
       prctl(PR_SET_CHILD_SUBREAPER,1) || prctl(PR_SET_PDEATHSIG,SIGTERM) ||
       getppid()!=owner || access("/proc/self/task",R_OK)) fail("supervisor");
+  int pair[2];
+  if (socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_CLOEXEC,0,pair)) fail("terminal socket");
   pid_t pid=fork();
   if (pid<0) fail("fork");
   if (!pid) {
     signal(SIGTERM,SIG_DFL);
     signal(SIGINT,SIG_DFL);
     if (prctl(PR_SET_PDEATHSIG,SIGKILL) || getppid()==1) _exit(125);
+    if (dup2(pair[1],99)!=99 || setenv("HARNESS_PTY","1",1)) fail("terminal channel");
     execv(command[0],command);
     fail("launcher");
   }
+  close(pair[1]);
+  pid_t supplier=fork();
+  if (supplier<0) { kill(pid,SIGKILL); fail("terminal supplier"); }
+  if (!supplier) supply_terminals(pair[0]);
+  close(pair[0]);
   int status=0;
   for (;;) {
     if (closing) {
@@ -120,12 +131,19 @@ static int supervise(char **command) {
     if (found==pid || (found<0 && errno!=EINTR)) break;
   }
 cleanup:
+  // Closing the DSH endpoint normally ends the PTY supplier immediately.
+  for (int i=0;i<5 && waitpid(supplier,NULL,WNOHANG)==0;i++) usleep(10000);
   reap_all();
   return WIFEXITED(status)?WEXITSTATUS(status):128+WTERMSIG(status);
 }
 int main(int argc,char **argv) {
   if (argc<3) return 125;
   if (!strcmp(argv[1],"supervise")) return supervise(argv+2);
+  if (!strcmp(argv[1],"terminal")) {
+    if (ioctl(0,TIOCSCTTY,0)) fail("terminal");
+    execvp(argv[2],argv+2);
+    fail("terminal command");
+  }
   if (strcmp(argv[1],"confine")) return 125;
   confine();
   execv(argv[2],argv+2);

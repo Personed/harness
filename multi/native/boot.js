@@ -1,3 +1,4 @@
+import './terminal.js'
 // This code runs only after the kernel has isolated the account. In
 // particular the parent process must never follow workspace symlinks.
 import { mkdirSync } from 'node:fs'

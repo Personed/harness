@@ -1,3 +1,4 @@
+import './terminal.js'
 // The startup check uses only a fresh temporary workspace and about:blank.
 // No provider, user configuration or model is involved.
 import { execFileSync } from 'node:child_process'
@@ -20,18 +21,27 @@ const tools = {
   npm:check(()=>/^\d+\./.test(exec('npm',['--version']))),
   git:check(()=>exec('git',['--version']).startsWith('git version')),
   python:check(()=>exec('python3',['-I','-c','print(2+2)'])==='4'),
-  openpty:check(()=>exec('python3',['-I','-c','import os\ntry: os.openpty(); print("ok")\nexcept OSError as e: print(e.errno)'])),
-  compiler:check(()=>exec('cc',['--version']).length>0),
+  compiler:check(()=>{
+    writeFileSync('hello.c','int main(void) { return 0; }')
+    exec('cc',['hello.c','-o','hello'])
+    return exec('./hello',[])===''
+  }),
+  package:check(()=>{
+    writeFileSync('package.json',JSON.stringify({name:'local-fixture',version:'1.0.0'}))
+    return exec('npm',['pack','--offline','--ignore-scripts']).includes('local-fixture-1.0.0.tgz')
+  }),
 }
 console.error('verified',JSON.stringify(tools))
 tools.pty = await new Promise(resolve=>{
   let child
-  try { child=pty.spawn('/bin/bash',['-c','printf terminal'],{cwd:process.cwd(),env:process.env}) }
+  try { child=pty.spawn('/bin/bash',['-c','test -t 0 && read line && echo ready-$line'],{cwd:process.cwd(),env:process.env}) }
   catch (error) { return resolve(String(error.message).slice(0,60)) }
   let output=''
   const timer=setTimeout(()=>{try { child.kill() } catch {} resolve(false)},4000)
   child.onData(s=>{output+=s})
-  child.onExit(()=>{clearTimeout(timer);resolve(output.includes('terminal') || 'no-output')})
+  child.resize(102,40)
+  child.write('terminal\r')
+  child.onExit(()=>{clearTimeout(timer);resolve(output.includes('ready-terminal') || 'no-output')})
 })
 console.error('tty',String(tools.pty))
 tools.chromium = await checkBrowser().catch(()=> 'unavailable')
