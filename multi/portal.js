@@ -16,8 +16,6 @@ export function configure(origin, env) {
   if (!slots) throw Error('Memória insuficiente para portal e ambiente.')
   const limit = integer(env.MULTI_CONCURRENCY, Math.min(2, slots), 1, slots)
   const apiKey = env.VERTRA_API_KEY
-  const auto = env.MULTI_PROVISION === 'auto'
-  if (auto && !apiKey) throw Error('Provisionamento automático exige VERTRA_API_KEY no portal.')
   const remoteLogin = env.MULTI_REMOTE_LOGIN === 'true'
   const checking = env.MULTI_ROLE === 'portal-check'
   const pool = new Map(), domains = new Set([origin])
@@ -30,9 +28,15 @@ export function configure(origin, env) {
     pool.set(hash, { id: secret(), origin: host, ram, seen: 0 })
     domains.add(host)
   }
-  if ((checking || pool.size) && auto) throw Error('Ambientes preparados exigem aprovação manual.')
+  const provision = env.MULTI_PROVISION || (pool.size && !checking ? 'auto' : 'manual')
+  if (!['auto', 'manual'].includes(provision)) throw Error('Use MULTI_PROVISION=auto ou manual.')
+  const auto = provision === 'auto'
+  if (checking && auto) throw Error('A validação exige aprovação manual.')
+  if (auto && !pool.size && !apiKey) throw Error('Provisionamento automático exige MULTI_POOL ou VERTRA_API_KEY no portal.')
   if (checking && apiKey) throw Error('Não use chave da Vertra durante a validação.')
-  return { origin, ram, slots, limit, budget, apiKey, auto, remoteLogin, checking, pool, region: env.MULTI_REGION,
+  // Fix the source before removing previously assigned workers. An exhausted pool must never trigger an API purchase.
+  const autoPool = auto && pool.size > 0
+  return { origin, ram, slots, limit, budget, apiKey, auto, autoPool, remoteLogin, checking, pool, region: env.MULTI_REGION,
     maxUsers: integer(env.MULTI_ACCOUNT_LIMIT, 250, 1, 2000),
     duration: integer(env.MULTI_SESSION_MINUTES, 30, 2, 480) * 60_000,
     idle: integer(env.MULTI_IDLE_MINUTES, 10, 1, 60) * 60_000 }
@@ -52,10 +56,12 @@ export async function portal({ origin, env, dir = resolve('data/portal'), create
   poll.unref()
   function state(me) {
     gate.sweep()
-    const result = { registration: db.regs(), checking: config.checking }
+    const result = { registration: db.regs(), checking: config.checking, automatic: config.auto }
     if (!me) return result
     result.me = { id: me.id, email: me.email, role: me.role }
     result.runtime = { ...gate.state(me.id), minutes: config.duration / 60000, remoteLogin: config.remoteLogin }
+    if (result.runtime.state === 'requested' && config.autoPool && config.pool.size && allocation.capacity())
+      result.runtime.waitingForWorker = true
     if (me.role === 'admin') {
       const people = db.all(`SELECT u.id,u.email,u.created,u.last_login,u.disabled,u.requested,
         w.origin,w.rss,w.error,w.id workerId,w.app FROM users u LEFT JOIN workers w ON w.uid=u.id
@@ -65,7 +71,8 @@ export async function portal({ origin, env, dir = resolve('data/portal'), create
         people: people.map(u => ({ ...u, ...gate.state(u.id) })),
         stats: { total: people.length, running: gate.count(), waiting: gate.waiting(),
           slots: config.slots, limit: config.limit, free: allocation.capacity(), unallocated: allocation.unallocated(), budget: config.budget, ram: config.ram,
-          portalRSS: Math.round(process.memoryUsage.rss() / 1048576), mode: config.auto ? 'auto' : config.apiKey ? 'api' : 'manual' },
+          portalRSS: Math.round(process.memoryUsage.rss() / 1048576), canCreate: !!config.apiKey,
+          mode: config.autoPool ? 'pool' : config.auto ? 'auto' : config.apiKey ? 'api' : 'manual' },
         events: db.all(`SELECT e.at, e.action, coalesce(a.email,e.actor) actor, u.email AS target
           FROM events e LEFT JOIN users a ON a.id=e.actor LEFT JOIN users u ON u.id=e.target
           ORDER BY seq DESC LIMIT 25`),
@@ -137,7 +144,10 @@ export async function portal({ origin, env, dir = resolve('data/portal'), create
       if (req.headers.origin || req.headers.cookie) fail(403)
       const key = /^Bearer ([\w-]{43})$/.exec(req.headers.authorization ?? '')?.[1]
       if (!key) fail(403)
-      return json(res, gate.verifyWorker(key, await body(req)))
+      const input = await body(req)
+      const reply = gate.verifyWorker(key, input)
+      if (input.action === 'standby') allocation.schedule()
+      return json(res, reply)
     }
     const asset = assets.get(req.url)
     if (req.method === 'GET' && asset) {
@@ -211,7 +221,9 @@ export async function portal({ origin, env, dir = resolve('data/portal'), create
     }
     if (url === '/api/open') {
       if (!db.worker(me.id)) {
-        db.run('UPDATE users SET requested=coalesce(requested,?) WHERE id=?', Date.now(), me.id)
+        // Preserve request order even when two clicks reach the portal in the same millisecond.
+        db.run(`UPDATE users SET requested=max(?,coalesce((SELECT max(requested)+1 FROM users),0))
+          WHERE id=? AND requested IS NULL`, Date.now(), me.id)
         allocation.schedule()
       }
       return json(res, gate.open(me))

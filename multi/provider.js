@@ -82,22 +82,27 @@ export function provider(db, config, create = createApp) {
     else if (db.get('SELECT 1 FROM workers WHERE keyhash=?',hash)) throw Error('Chave já vinculada.')
   }
   const reserved = url => used(url) || [...pool.values()].some(item=>item.origin===url)
-  const standby = () => [...pool.values()].map(({origin,seen})=>({origin,online:Date.now()-seen<35000}))
+  const online = item => item.seen > 0 && Date.now() - item.seen < 35000
+  const standby = () => [...pool.values()].map(item => ({ origin: item.origin, online: online(item) }))
+  const available = () => [...pool.entries()].find(([,item]) => online(item))
   function capacity() {
     const { n, used } = db.get('SELECT count(*) n, coalesce(sum(ram),0) used FROM workers')
     return Math.max(0, Math.min(slots - n, Math.floor((config.budget - 512 - used) / ram)))
   }
   const unallocated = () => Math.max(0,capacity()-pool.size)
-  function approve(uid) {
-    const row = db.user(uid)
-    if (!row?.requested || row.role !== 'member' || row.disabled || db.worker(uid))
-      fail(409, 'A conta precisa ter uma solicitação pendente.')
-    const entry = [...pool.entries()].find(([,item])=>Date.now()-item.seen<35000)
-    if (!entry || !capacity()) fail(409, 'Não há ambientes livres conectados.')
-    const [hash,item] = entry
+  function assign(uid, [hash,item]) {
     db.run("INSERT INTO workers(id,uid,origin,keyhash,state,ram) VALUES(?,?,?,?,'connecting',?)",
       item.id,uid,item.origin,hash,item.ram)
     pool.delete(hash)
+  }
+  function approve(uid) {
+    if (config.autoPool) fail(409, 'Os ambientes são atribuídos por ordem de chegada.')
+    const row = db.user(uid)
+    if (!row?.requested || row.role !== 'member' || row.disabled || db.worker(uid))
+      fail(409, 'A conta precisa ter uma solicitação pendente.')
+    const entry = available()
+    if (!entry || !capacity()) fail(409, 'Não há ambientes livres conectados.')
+    assign(uid, entry)
   }
   function reserve(uid, url, actor) {
     if (!unallocated()) fail(409, 'Todos os contêineres estão reservados.')
@@ -159,10 +164,26 @@ export function provider(db, config, create = createApp) {
     inFlight.add(task)
     task.finally(() => inFlight.delete(task))
   }
+  function nextRequest() {
+    return db.get(`SELECT u.id FROM users u LEFT JOIN workers w ON u.id=w.uid
+      WHERE u.role='member' AND u.disabled=0 AND u.requested IS NOT NULL AND w.id IS NULL
+      ORDER BY u.requested,u.rowid LIMIT 1`)
+  }
   function schedule() {
-    if (!auto || !capacity() || inFlight.size) return
-    const row = db.get(`SELECT u.id FROM users u LEFT JOIN workers w ON u.id=w.uid
-      WHERE u.disabled=0 AND u.requested IS NOT NULL AND w.id IS NULL ORDER BY u.requested LIMIT 1`)
+    if (!auto) return
+    if (config.autoPool) {
+      while (pool.size && capacity()) {
+        const entry = available()
+        if (!entry) return
+        const row = nextRequest()
+        if (!row) return
+        assign(row.id, entry)
+        db.audit('system', 'worker.assigned', row.id)
+      }
+      return
+    }
+    if (inFlight.size || !unallocated()) return
+    const row = nextRequest()
     if (row) provision(row.id, 'system')
   }
   db.run("UPDATE workers SET state='review',error='Confira a criação no painel.' WHERE state='building'")

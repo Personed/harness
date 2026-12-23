@@ -1,6 +1,6 @@
 # DeepSeek Harness multiusuário na Vertra
 
-Esta é a branch `vertra-multiuser` do [fork Personed/harness](https://github.com/Personed/harness). O portal oferece **Criar conta** e **Entrar** com e-mail e senha. O acesso ao Harness é automático após a liberação do ambiente. Ninguém precisa abrir `login.txt`, copiar um token ou usar a chave do administrador.
+Esta é a branch `vertra-multiuser` do [fork Personed/harness](https://github.com/Personed/harness). O portal oferece **Criar conta** e **Entrar** com e-mail e senha. Com aplicações pré-instaladas, qualquer membro pode escolher **Abrir ambiente** para receber uma vaga por ordem de chegada. Ninguém precisa abrir `login.txt`, copiar um token ou usar a chave do administrador.
 
 Cada pessoa recebe uma **aplicação Vertra exclusiva** com domínio HTTPS, armazenamento, terminal, histórico, credenciais de modelos e memórias do Dreaming próprios. O portal tem aplicação e banco separados. O terminal do Harness executa código no servidor, portanto duas contas nunca recebem o mesmo contêiner.
 
@@ -41,15 +41,19 @@ npm run pack:vertra
 
 O administrador é criado antes de o servidor aceitar cadastros. Todo cadastro público cria um membro, mesmo que seja o primeiro. O administrador gerencia instalações sem entrar nas conversas pelo portal. Para usar o Harness, crie uma conta de membro separada.
 
-## 2. Liberar ambientes
+## 2. Configurar o acesso
 
-### Duas aplicações prontas para aprovação
+### Atribuição automática de aplicações pré-instaladas
 
-Se os dois ambientes já aparecem como **pronto** em **Visão geral**, o membro só precisa criar uma conta e escolher **Solicitar ambiente**. O administrador abre **Contas e ambientes**, confere o e-mail do solicitante e escolhe **Liberar ambiente → Confirmar**. O portal atribui uma aplicação livre àquela conta. **Encerrar ambiente** termina a execução e preserva o vínculo e os arquivos. Para trabalhar no Harness, o próprio administrador também usa uma conta de membro.
+Com `MULTI_POOL` configurado no portal, o padrão em produção é **atribuição automática por ordem de chegada**. O cadastro sozinho não reserva uma vaga. O primeiro clique em **Abrir ambiente** registra o pedido e vincula uma aplicação livre, conectada e com volume vazio. Se a aba permanecer aberta, o portal entra no ambiente assim que ele confirmar o vínculo. Pedidos antigos conservam a posição, inclusive após reiniciar o portal. Não é preciso cancelá-los e pedir de novo.
 
-Para pré-configurar esse modo, instale uma aplicação vazia por vaga com `MULTI_ROLE=worker`, `MULTI_PORTAL_URL` e uma `MULTI_WORKER_KEY` exclusiva (32 bytes aleatórios em base64url sem preenchimento). No portal, configure `MULTI_POOL` com pares `origemHTTPS|sha256` separados por vírgula. Use o SHA-256 hexadecimal dos caracteres da chave de cada aplicação. O portal só permite a liberação após receber uma confirmação de que o volume está vazio. Mantenha o provisionamento manual.
+1. Instale uma aplicação por vaga. Use `MULTI_ROLE=worker`, `MULTI_PORTAL_URL` e uma `MULTI_WORKER_KEY` exclusiva. Gere cada chave com `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"` e guarde-a somente na respectiva aplicação.
+2. Configure `MULTI_POOL` no portal com pares de origem HTTPS e hash SHA-256 hexadecimal da chave em UTF-8, por exemplo `https://a.exemplo.com|HASH_A,https://b.exemplo.com|HASH_B`. O portal recebe somente os hashes. Não é preciso fornecer uma chave da API da Vertra.
+3. Para atualizar uma instalação existente, preserve `data/portal/` e as variáveis dos ambientes. Com `MULTI_POOL` preenchido, remova `MULTI_PROVISION=manual` ou defina `MULTI_PROVISION=auto`. Atualize o portal e confira **Visão geral → Atribuição automática por ordem de chegada**. A atividade recente registra cada vínculo.
 
-Para validar antes de abrir, use `portal-check` e `worker-check` apenas em instalações novas. Esses perfis usam armazenamento temporário e restringem cadastros ao domínio de teste `example.invalid`. Depois da validação, configure `MULTI_ROLE` como `worker` nos dois ambientes e depois como `portal` no portal, reiniciando cada aplicação. Confira se as duas aparecem prontas e sem vínculos. Use `/healthz` para distinguir a preparação (`starting`) do serviço iniciado (`ok`).
+**Atenção ao cadastro público.** Qualquer membro pode ocupar uma vaga permanente e usar o terminal do seu ambiente. Para exigir aprovação, configure `MULTI_PROVISION=manual` antes de iniciar. Nesse modo, o membro escolhe **Solicitar ambiente**. Confirme sua identidade por um canal confiável e use **Contas e ambientes → Liberar ambiente → Confirmar**.
+
+**Aguardando conexão** indica que ainda falta uma confirmação do ambiente. **Aguardando capacidade** indica que todas as vagas disponíveis para atribuição automática estão reservadas. O portal atende a fila quando uma nova aplicação vazia se conecta. **Encerrar ambiente** libera a execução e mantém o ambiente e os arquivos vinculados ao titular. Aplicações vinculadas ou retiradas de serviço não voltam à lista de vagas após reiniciar. Com `MULTI_POOL`, a fila nunca cria aplicações pela API, mesmo que a chave esteja configurada.
 
 ### Instalação manual sem chave da Vertra
 
@@ -63,7 +67,7 @@ Para validar antes de abrir, use `portal-check` e `worker-check` apenas em insta
 
 Opcionalmente configure `VERTRA_API_KEY` **apenas no portal** para habilitar **Criar na Vertra**. A solicitação envia o ZIP do ambiente e as três variáveis exclusivas para a [API da Vertra](https://api.vertracloud.app/v1/apps). `MULTI_REGION` é opcional. A criação reserva recursos do plano.
 
-Por padrão a criação exige ação do administrador. Para liberar automaticamente os pedidos por ordem de chegada, defina também `MULTI_PROVISION=auto`. Nesse modo pessoas desconhecidas podem ocupar todas as vagas disponíveis. O portal envia uma criação por vez. Em caso de resposta incerta, confira o projeto indicado no painel da Vertra e confirme seu domínio. Uma falha ambígua mantém a reserva para evitar cobranças ou aplicações duplicadas. Uma recusa definitiva permite **Liberar reserva** e solicitar novamente.
+Por padrão a criação exige ação do administrador. Para autorizar a criação automática de novas aplicações pela API, use `MULTI_PROVISION=auto` e `VERTRA_API_KEY` **sem** `MULTI_POOL`. Nesse modo pessoas desconhecidas podem ocupar todas as vagas disponíveis. O portal envia uma criação por vez. Em caso de resposta incerta, confira o projeto indicado no painel da Vertra e confirme seu domínio. Uma falha ambígua mantém a reserva para evitar cobranças ou aplicações duplicadas. Uma recusa definitiva permite **Liberar reserva** e solicitar novamente.
 
 ## 3. Modelos e conta DeepSeek
 
@@ -77,6 +81,7 @@ O navegador temporário dura até cinco minutos, exige pelo menos 256 MiB dispon
 
 | Ajuste no portal | Padrão | Efeito |
 | --- | --- | --- |
+| `MULTI_PROVISION` | `auto` com aplicações preparadas em produção, `manual` nos demais casos | Atribui as aplicações de `MULTI_POOL` ou exige aprovação. Sem lista, `auto` requer a chave da API e cria aplicações |
 | `MULTI_BUDGET_MB` | `1536` | Orçamento total, reservando 512 MB para o portal |
 | `MULTI_WORKER_MB` | `512` | Reserva de cada nova aplicação. Use o mesmo valor no empacotamento e na Vertra |
 | `MULTI_CONCURRENCY` | Até `2` | Execuções simultâneas, limitadas às vagas disponíveis |
@@ -104,10 +109,6 @@ Os testes de integração usam Linux x64, Node.js 26, OpenSSL e Bubblewrap (`bwr
 
 A medição de memória usa PSS de processos locais, incluindo o executor de testes. É uma amostra durante a abertura da interface. Não prevê o consumo de inferência, compilações, ferramentas ou dois Chromiums remotos. A integração de provisionamento usa uma resposta simulada da Vertra. Valide o isolamento de rede e a persistência da hospedagem em homologação antes de abrir o serviço ao público.
 
-### Aplicações prontas para liberação administrativa
+### Validação temporária
 
-Para reservar aplicações vazias, gere uma chave diferente para cada ambiente com `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`. Guarde-a exclusivamente no ambiente correspondente como `MULTI_WORKER_KEY`. Use `MULTI_ROLE=worker` e `MULTI_PORTAL_URL` normalmente. No portal, configure `MULTI_POOL` com pares de origem HTTPS e hash SHA-256 hexadecimal da chave em UTF-8, no formato `https://a.exemplo.com|HASH_A,https://b.exemplo.com|HASH_B`. Não cole as chaves no portal. Mantenha o modo manual.
-
-Uma aplicação sem titular só anuncia disponibilidade se o volume estiver vazio. Aguarde a indicação **pronto** no painel administrativo. Depois de uma pessoa clicar em **Solicitar ambiente**, confirme sua identidade por um canal confiável e use **Liberar ambiente** ao lado da conta. A próxima aplicação livre fica vinculada a ela. Se já tiver sido vinculada ou retirada de serviço, a mesma origem não volta para a lista de espera, mesmo após um reinício. Remova entradas desativadas da configuração.
-
-Antes de abrir uma instalação nova, é possível usar `MULTI_ROLE=portal-check` e `MULTI_ROLE=worker-check` para validar a integração. Só use contas fictícias terminadas em `@example.invalid`. Cada processo cria seu diretório temporário sem acessar os volumes definitivos. Os dois perfis precisam coincidir. Use apenas dados sintéticos e encerre a validação com uma parada normal. Um encerramento abrupto pode deixar dados temporários no sistema da aplicação. Reinicie os três processos com os perfis permanentes `portal` e `worker` e confirme no painel que as duas aplicações estão livres. A instalação de teste não deve receber clientes, segredos de modelos ou projetos reais.
+Antes de abrir uma instalação nova, é possível usar `MULTI_ROLE=portal-check` e `MULTI_ROLE=worker-check` para validar a integração. A validação exige o modo manual e não aceita a chave da API da Vertra. Só use contas fictícias terminadas em `@example.invalid`. Cada processo cria seu diretório temporário sem acessar os volumes definitivos. Os dois perfis precisam coincidir. Use apenas dados sintéticos e encerre a validação com uma parada normal. Um encerramento abrupto pode deixar dados temporários no sistema da aplicação. Reinicie os três processos com os perfis permanentes `portal` e `worker` e confirme no painel que as duas aplicações estão livres. A instalação de teste não deve receber clientes, segredos de modelos ou projetos reais.

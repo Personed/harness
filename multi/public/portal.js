@@ -9,12 +9,16 @@ const element = (tag, text, cls) => {
 const fmt = ts => new Date(ts).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
 const labels = {
   new: 'Disponível para solicitar', requested: 'Aguardando capacidade', building: 'Instalando',
+  automatic: 'Acesso automático', approval: 'Aguardando aprovação', waiting: 'Aguardando conexão',
   connecting: 'Aguardando conexão', ready: 'Pronto', offline: 'Desconectado', active: 'Em uso',
   review: 'Revisar instalação', refused: 'Falha na criação', suspended: 'Suspensa', queued: 'Na fila',
 }
 const message = {
   new: 'Solicite um ambiente individual para começar. Seu cadastro já foi concluído.',
-  requested: 'Solicitação recebida. Você poderá entrar quando houver uma aplicação exclusiva disponível para sua conta.',
+  automatic: 'Ao abrir, você recebe um ambiente exclusivo por ordem de chegada.',
+  approval: 'Seu pedido está com a administração. Esta página se atualiza sozinha.',
+  requested: 'Não há vagas livres no momento. Seu pedido está na fila e será atendido automaticamente por ordem de chegada.',
+  waiting: 'Seu pedido está na fila. A liberação será automática assim que um ambiente livre se conectar.',
   connecting: 'Aguardando a primeira conexão com o ambiente. Esta página se atualiza sozinha.',
   building: 'A Vertra está preparando seu ambiente e instalando o Harness. Isso pode levar alguns minutos.',
   ready: 'Seu ambiente está configurado. Abra o Harness e conecte o provedor que deseja usar.',
@@ -41,11 +45,11 @@ const audit = { 'member.created':'Cadastro', 'admin.created':'Administrador cria
   'admin.create':'Criação solicitada', 'admin.retry':'Reserva liberada', 'admin.reconcile':'Domínio confirmado',
   'worker.reserved':'Ambiente reservado','worker.created':'Aplicação criada','worker.error':'Falha na instalação',
   'worker.rotated':'Chave do ambiente alterada',
-  'admin.approve':'Ambiente liberado',
+  'admin.approve':'Ambiente liberado', 'worker.assigned':'Ambiente atribuído automaticamente',
   'admin.retire':'Aplicação desativada',
   'environment.start':'Ambiente iniciado','environment.stop':'Ambiente encerrado','password.changed':'Senha alterada',
   'registration.open':'Cadastros abertos','registration.closed':'Cadastros pausados' }
-let session, register = false, joining = false, lastAction, inQueue = false, refreshing = false
+let session, register = false, joining = false, lastAction, inQueue = false, awaitingReady = false, refreshing = false
 function notice(msg) {
   $('notice').textContent = msg || ''
   $('notice').hidden = !msg
@@ -65,6 +69,9 @@ function switchForm(signup) {
   $('signin').setAttribute('aria-pressed', String(!register))
   $('signup').setAttribute('aria-pressed', String(register))
   $('repeat').hidden = $('terms').hidden = !register
+  $('terms').textContent = 'Use uma senha exclusiva para o portal. O cadastro não reserva uma vaga. ' +
+    (session.automatic ? 'Ao clicar em Abrir ambiente, você entra na fila por ordem de chegada. A liberação é automática.'
+      : 'A administração precisa aprovar seu pedido de ambiente.')
   $('credentials').elements.repeat.required = register
   $('credentials').elements.password.autocomplete = register ? 'new-password' : 'current-password'
   $('submit').textContent = register ? 'Criar conta' : 'Entrar'
@@ -76,10 +83,16 @@ function stateOf(row) {
 function displayMember(row) {
   inQueue = !!row.position
   const key = stateOf(row)
-  $('state').textContent = labels[key]
-  $('message').textContent = row.position ? 'Sua posição na fila é ' + row.position + '. Mantenha esta aba aberta para entrar automaticamente.' : message[key]
+  let status = key
+  if (key === 'new' && session.automatic) status = 'automatic'
+  if (key === 'requested' && !session.automatic) status = 'approval'
+  if (row.waitingForWorker) status = 'waiting'
+  if (!['requested','building','connecting','ready'].includes(key)) awaitingReady = false
+  $('state').textContent = labels[status]
+  $('message').textContent = row.position ? 'Sua posição na fila é ' + row.position + '. Mantenha esta aba aberta para entrar automaticamente.' : message[status]
+  if (awaitingReady && key !== 'ready') $('message').textContent += ' Mantenha esta aba aberta para entrar automaticamente.'
   $('open').hidden = !['new','active','ready'].includes(key)
-  $('open').textContent = key === 'new' ? 'Solicitar ambiente' : row.active ? 'Voltar ao ambiente' : 'Abrir ambiente'
+  $('open').textContent = status === 'new' ? 'Solicitar ambiente' : row.active ? 'Voltar ao ambiente' : 'Abrir ambiente'
   $('release').hidden = !['queued','active','requested'].includes(key)
   $('release').textContent = row.active ? 'Encerrar ambiente' : 'Cancelar solicitação'
   $('lease').textContent = row.active ? 'Sessão até ' + fmt(row.until) + '.' :
@@ -105,8 +118,9 @@ function displayAdmin({ people, stats, events, standby }) {
     $('stats').append(tile)
   }
   $('capacity').textContent = 'Orçamento de ' + stats.budget + ' MB · Portal com ' + stats.portalRSS + ' MB em uso · ' +
-    stats.ram + ' MB por aplicação · Instalação ' + ({manual:'manual',api:'pela API',auto:'automática'})[stats.mode]
-  if (standby.length) $('capacity').textContent += ' · Aguardando aprovação — ' +
+    stats.ram + ' MB por aplicação · ' + ({manual:'Instalação manual',api:'Instalação pela API',
+      auto:'Criação automática pela API',pool:'Atribuição automática por ordem de chegada'})[stats.mode]
+  if (standby.length) $('capacity').textContent += ' · Ambientes sem titular — ' +
     standby.map(w=>new URL(w.origin).hostname + (w.online ? ' (pronto)' : ' (desconectado)')).join(', ')
   $('members').replaceChildren()
   const visible = people.filter(u => u.email.includes($('search').value.trim().toLowerCase()))
@@ -127,9 +141,9 @@ function displayAdmin({ people, stats, events, standby }) {
       if (u.state === 'refused') add('retry')
       if (u.state === 'review') add('reconcile')
       if (u.origin) add('rotate')
-      if (u.state === 'requested' && standby.some(w=>w.online)) add('approve')
+      if (stats.mode !== 'pool' && u.state === 'requested' && standby.some(w=>w.online)) add('approve')
       if (!u.workerId && stats.unallocated) {
-        if (stats.mode !== 'manual') add('create')
+        if (stats.canCreate) add('create')
         add('bind')
       }
       add('revoke')
@@ -178,6 +192,7 @@ async function openSpace() {
   try {
     const result = await request('open', {})
     inQueue = !!result.position
+    awaitingReady = session.automatic && ['requested','building','connecting'].includes(result.state)
     if (result.ticket) {
       const form = element('form')
       form.method = 'post'
@@ -227,7 +242,7 @@ $('password-form').onsubmit = act(async () => {
   notice('Senha atualizada.')
 })
 $('open').onclick = act(openSpace)
-$('release').onclick = act(async () => { inQueue = false; await request('stop', {}); await refresh() })
+$('release').onclick = act(async () => { inQueue = awaitingReady = false; await request('stop', {}); await refresh() })
 $('search').oninput = () => displayAdmin(session.admin)
 $('registration').onclick = act(async () => {
   await request('admin', { action: 'registration', enabled: !session.registration })
@@ -245,9 +260,14 @@ $('decision-form').onsubmit = act(async () => {
 document.querySelectorAll('[data-close]').forEach(el => { el.onclick = () => el.closest('dialog').close() })
 $('setup').onclose = () => { $('vars').textContent = '' }
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload() })
-setInterval(() => {
-  if (joining || !session?.me || document.querySelector('dialog[open]')) return
-  if (inQueue) openSpace().catch(err => { inQueue = false; notice(err.message) })
-  else if (!document.hidden) refresh().catch(() => notice('Falha ao atualizar a sessão.'))
+setInterval(async () => {
+  if (joining || refreshing || !session?.me || $('release').disabled || document.querySelector('dialog[open]')) return
+  if (!inQueue && !document.hidden) {
+    try { await refresh() } catch { return notice('Falha ao atualizar a sessão.') }
+  }
+  if (inQueue || (awaitingReady && !document.hidden && session.runtime.state === 'ready')) {
+    awaitingReady = false
+    openSpace().catch(err => { inQueue = false; notice(err.message) })
+  }
 }, 7000)
 refresh().catch(() => notice('O portal não respondeu. Recarregue a página.'))

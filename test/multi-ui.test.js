@@ -3,15 +3,45 @@ import { test } from 'node:test'
 import { join } from 'node:path'
 import puppeteer from 'puppeteer-core'
 import { browserRoot } from '../login/paths.js'
+import { digest, secret } from '../multi/common.js'
 import { fixture, admin, people, site, names, edge } from './multi-fixture.js'
 
-test('HTTPS public signup, admin console, tokenless handoff and real Harness UI', {timeout:90000},async t=>{
-  const f=await fixture(t)
+async function portalBrowser(t,f) {
   const flags=await edge(t,f.hosts,f.dir)
   const browser=await puppeteer.launch({executablePath:join(browserRoot,'chromium'),headless:'shell',pipe:true,
     defaultViewport:{width:1200,height:850},env:{HOME:f.dir,PATH:process.env.PATH},
     args:[...flags,'--disable-gpu','--disable-dev-shm-usage','--disable-webgl']})
   t.after(()=>browser.close())
+  return browser
+}
+
+test('one click on Abrir ambiente waits for a prepared worker and enters without approval', {timeout:45000},async t=>{
+  const key=secret()
+  const f=await fixture(t,{env:{MULTI_POOL:names[0]+'|'+digest(key)}})
+  const browser=await portalBrowser(t,f)
+  const [page]=await browser.pages()
+  await f.api('register',people[0])
+  await page.goto(site)
+  await page.waitForSelector('#credentials',{visible:true})
+  await page.click('#signup')
+  assert.match(await page.$eval('#terms',el=>el.textContent),/liberação é automática/)
+  await page.click('#signin')
+  await page.type('#credentials [name=email]',people[0].email)
+  await page.type('#credentials [name=password]',people[0].password)
+  await page.click('#submit')
+  await page.waitForSelector('#open',{visible:true,timeout:8000})
+  assert.equal(await page.$eval('#open',el=>el.textContent),'Abrir ambiente')
+  await page.click('#open')
+  await page.waitForFunction(()=>document.querySelector('#state').textContent==='Aguardando conexão',{timeout:5000})
+  await f.launch(0,key)
+  await page.waitForFunction(()=>location.pathname==='/_space/',{timeout:30000})
+  assert.equal(page.url(),names[0]+'/_space/')
+  assert.ok(await page.$('a[href="/"]'))
+})
+
+test('HTTPS public signup, admin console, tokenless handoff and real Harness UI', {timeout:90000},async t=>{
+  const f=await fixture(t)
+  const browser=await portalBrowser(t,f)
   const [page]=await browser.pages()
   await page.goto(site)
   await page.waitForSelector('#signup',{visible:true})
@@ -25,7 +55,7 @@ test('HTTPS public signup, admin console, tokenless handoff and real Harness UI'
   await page.waitForSelector('#member:not([hidden])',{timeout:8000})
   assert.equal(await page.$eval('#admin',el=>el.hidden),true)
   await page.click('#open')
-  await page.waitForFunction(()=>document.querySelector('#state').textContent==='Aguardando capacidade', {timeout:6000})
+  await page.waitForFunction(()=>document.querySelector('#state').textContent==='Aguardando aprovação', {timeout:6000})
   const manager=await browser.createBrowserContext()
   const adminPage=await manager.newPage()
   await adminPage.goto(site)

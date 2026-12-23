@@ -162,9 +162,96 @@ test('retiring a disconnected application frees capacity without recycling its h
   assert.equal(stale.status,403)
 })
 
-test('preinstalled applications stay empty until an administrator approves an explicit request', async t=>{
+test('opening assigns a connected, empty application once, without an admin or API key', async t=>{
+  const key=secret()
+  const f=await fixture(t,{env:{MULTI_POOL:names[0]+'|'+digest(key)}})
+  const op=(await f.api('login',admin)).cookie
+  const report=async()=> (await f.api('state',null,op)).json.admin
+  const a=(await f.api('register',people[0])).cookie
+  const b=(await f.api('register',people[1])).cookie
+  const state=async cookie=>(await f.api('state',null,cookie)).json.runtime
+  const signal=input=>send(f.port,site,'/internal/worker',input,null,{origin:'',authorization:'Bearer '+key})
+  const {id,origin}= (await signal({action:'identify'})).json
+  assert.equal((await signal({action:'standby',id,origin:names[1]})).status,403)
+  assert.equal((await signal({action:'standby',id,origin})).status,200)
+  assert.equal((await report()).stats.mode,'pool')
+  assert.equal((await report()).stats.canCreate,false)
+  assert.equal((await f.api('state')).json.automatic,true)
+  assert.equal((await state(a)).state,'new')
+  assert.equal((await report()).standby.length,1)
+  const opens=await Promise.all([f.api('open',{},a),f.api('open',{},a)])
+  assert.deepEqual(opens.map(r=>r.json.state),['connecting','connecting'])
+  assert.ok(opens.every(r=>!r.json.ticket))
+  const worker=await f.launch(0,key)
+  const entry=await f.api('open',{},a)
+  assert.equal(entry.json.origin,names[0])
+  assert.equal((await worker.join(entry.json.ticket)).status,200)
+  assert.equal((await f.api('stop',{},a)).status,200)
+  assert.equal((await f.api('open',{},b)).json.state,'requested')
+  assert.equal((await state(b)).waitingForWorker,undefined)
+  const summary=await report()
+  assert.equal(summary.events.filter(e=>e.action==='worker.assigned').length,1)
+  assert.equal(summary.people.find(u=>u.email===people[0].email).origin,names[0])
+  assert.ok(!JSON.stringify(await state(b)).includes(names[0]))
+})
+
+test('pending requests survive a restart and receive only prepared applications in click order', async t=>{
   const keys=[secret(),secret()]
-  const env={MULTI_POOL:names.map((n,i)=>n+'|'+digest(keys[i])).join(',')}
+  const env={MULTI_POOL:names.map((n,i)=>n+'|'+digest(keys[i])).join(','),MULTI_PROVISION:'auto',
+    VERTRA_API_KEY:'only-in-portal',MULTI_BUDGET_MB:'2048'}
+  let creations=0
+  const f=await fixture(t,{env,create:async()=>{ creations++; throw Error('unexpected purchase') }})
+  const op=(await f.api('login',admin)).cookie
+  const a=(await f.api('register',people[0])).cookie
+  const b=(await f.api('register',people[1])).cookie
+  const open=async cookie=>(await f.api('open',{},cookie)).json.state
+  assert.equal(await open(b),'requested')
+  assert.equal(await open(a),'requested')
+  assert.equal(await open(b),'requested')
+  assert.equal((await f.api('state',null,b)).json.runtime.waitingForWorker,true)
+  await f.restart()
+  const report=async()=> (await f.api('state',null,op)).json.admin
+  const connect=async i=>{
+    const signal=input=>send(f.port,site,'/internal/worker',input,null,{origin:'',authorization:'Bearer '+keys[i]})
+    const {id,origin,waiting}=(await signal({action:'identify'})).json
+    assert.equal(waiting,true)
+    assert.equal((await signal({action:'standby',id,origin})).status,200)
+  }
+  await connect(1)
+  assert.equal((await report()).people.find(u=>u.email===people[1].email).origin,names[1])
+  assert.equal(await open(a),'requested')
+  await connect(0)
+  assert.equal((await report()).people.find(u=>u.email===people[0].email).origin,names[0])
+  const c=(await f.api('register',{...people[0],email:'third@example.test'})).cookie
+  assert.equal(await open(c),'requested')
+  await f.restart()
+  assert.equal((await report()).standby.length,0)
+  assert.equal((await report()).stats.unallocated,1)
+  assert.equal(await open(c),'requested')
+  assert.equal(creations,0)
+})
+
+test('automatic assignment skips cancelled and suspended requests even with a worker in standby', async t=>{
+  const key=secret()
+  const f=await fixture(t,{env:{MULTI_POOL:names[0]+'|'+digest(key),MULTI_PROVISION:'auto'}})
+  const op=(await f.api('login',admin)).cookie
+  const a=(await f.api('register',people[0])).cookie
+  const b=(await f.api('register',people[1])).cookie
+  const uid=(await f.api('state',null,b)).json.me.id
+  for (const cookie of [a,b]) assert.equal((await f.api('open',{},cookie)).json.state,'requested')
+  assert.equal((await f.api('stop',{},a)).status,200)
+  assert.equal((await f.api('admin',{action:'suspend',uid},op)).status,200)
+  await f.launch(0,key)
+  const report=(await f.api('state',null,op)).json.admin
+  assert.equal(report.standby[0].online,true)
+  assert.ok(report.people.every(u=>!u.workerId))
+  assert.equal((await f.api('state',null,a)).json.runtime.state,'new')
+  assert.equal((await f.api('open',{},a)).json.state,'connecting')
+})
+
+test('manual mode keeps preinstalled applications empty until an administrator approves an explicit request', async t=>{
+  const keys=[secret(),secret()]
+  const env={MULTI_POOL:names.map((n,i)=>n+'|'+digest(keys[i])).join(','),MULTI_PROVISION:'manual'}
   const f=await fixture(t,{env})
   const op=(await f.api('login',admin)).cookie
   const report=async()=> (await f.api('state',null,op)).json.admin
@@ -204,5 +291,8 @@ test('validation environments reject production workers and public signups', asy
   assert.equal((await f.api('register',people[0])).status,403)
   assert.equal((await f.api('register',{...people[0],email:'first@example.invalid'})).status,200)
   assert.throws(()=>configure(site,{MULTI_POOL:env.MULTI_POOL+','+env.MULTI_POOL}))
-  assert.throws(()=>configure(site,{MULTI_POOL:env.MULTI_POOL,MULTI_PROVISION:'auto',VERTRA_API_KEY:'dev'}))
+  assert.equal(configure(site,env).auto,false)
+  assert.throws(()=>configure(site,{...env,MULTI_PROVISION:'auto'}))
+  assert.throws(()=>configure(site,{...env,VERTRA_API_KEY:'dev'}))
+  assert.throws(()=>configure(site,{MULTI_POOL:env.MULTI_POOL,MULTI_PROVISION:'invalid'}))
 })
