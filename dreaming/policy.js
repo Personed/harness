@@ -15,7 +15,6 @@ const route = model.extend({
 export const config = z.object({
   enabled: z.boolean(),
   recall: z.boolean(),
-  receiveShared: z.boolean().optional(),
   mode: z.enum(['auto', 'manual', 'economy']),
   routes: z.array(route).max(6),
   schedule: z.boolean(),
@@ -46,7 +45,7 @@ export function fresh() {
       schedule: false, hour: '03:00', zone: 'America/Sao_Paulo',
       idle: 30, limit: 50000, retention: 30,
     },
-    memories: [], journal: [], cursors: {}, lastScheduled: '', day: '', spent: 0, privateIds: [],
+    memories: [], journal: [], cursors: {}, lastScheduled: '', day: '', spent: 0,
   }
 }
 
@@ -57,7 +56,6 @@ const memory = z.object({
   kind, state: z.enum(['pending', 'approved', 'archived']),
   sources: z.array(source).max(5), at: timestamp, updated: timestamp,
   conflict: z.uuid().optional(),
-  shared: z.boolean().optional(),
 })
 const attempt = model.extend({
   status: key, tokens: count, estimated: z.boolean(), cost: z.number().nonnegative().nullable(),
@@ -74,7 +72,6 @@ export const storage = defineDomain({
       version: count, config, memories: z.array(memory).max(maxMemories),
       journal: z.array(run).max(50), cursors: z.record(key, count),
       next: z.string().optional(), day: z.string(), spent: count, lastScheduled: z.string(),
-      privateIds: z.array(key).optional(),
     })),
   },
 })
@@ -83,13 +80,11 @@ export const action = z.discriminatedUnion('action', [
   z.object({ action: z.literal('list') }).strict(),
   z.object({ action: z.literal('read'), workspace: key }).strict(),
   z.object({ action: z.literal('cancel'), workspace: key }).strict(),
-  z.object({ action: z.literal('private'), workspace: key, version: count, session: key }).strict(),
-  z.object({ action: z.literal('semantic'), workspace: key, version: count, query: z.string().trim().min(2).max(300) }).strict(),
   z.object({ action: z.literal('run'), workspace: key, version: count }).strict(),
   z.object({ action: z.literal('save'), workspace: key, version: count, config }).strict(),
   z.object({
     action: z.literal('memory'), workspace: key, version: count, id: z.uuid(),
-    op: z.enum(['edit', 'approve', 'archive', 'restore', 'delete', 'share', 'unshare']),
+    op: z.enum(['edit', 'approve', 'archive', 'restore', 'delete']),
     text: z.string().trim().min(1).max(400).optional(),
   }).strict(),
 ])

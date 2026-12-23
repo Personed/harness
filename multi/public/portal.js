@@ -8,14 +8,12 @@ const element = (tag, text, cls) => {
 }
 const fmt = ts => new Date(ts).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
 const labels = {
-  closing: 'Encerrando',
   new: 'Disponível para solicitar', requested: 'Aguardando capacidade', building: 'Instalando',
   automatic: 'Acesso automático', approval: 'Aguardando aprovação', waiting: 'Aguardando conexão',
   connecting: 'Aguardando conexão', ready: 'Pronto', offline: 'Desconectado', active: 'Em uso',
   review: 'Revisar instalação', refused: 'Falha na criação', suspended: 'Suspensa', queued: 'Na fila',
 }
 const message = {
-  closing: 'Encerrando o ambiente. A vaga será liberada em instantes.',
   new: 'Solicite um ambiente individual para começar. Seu cadastro já foi concluído.',
   automatic: 'Ao abrir, você recebe um ambiente exclusivo por ordem de chegada.',
   approval: 'Seu pedido está com a administração. Esta página se atualiza sozinha.',
@@ -97,20 +95,6 @@ function displayMember(row) {
   $('open').textContent = status === 'new' ? 'Solicitar ambiente' : row.active ? 'Voltar ao ambiente' : 'Abrir ambiente'
   $('release').hidden = !['queued','active','requested'].includes(key)
   $('release').textContent = row.active ? 'Encerrar ambiente' : 'Cancelar solicitação'
-  if (session.single) {
-    const available = ['native','web'].includes(session.engine)
-    $('open').hidden ||= !available
-    $('state').textContent = available ? labels[status] : session.engine === 'preparing' ? 'Preparando' : 'Indisponível'
-    if (!available) $('message').textContent = session.engine === 'preparing'
-      ? 'O Harness está sendo instalado. Esta tela se atualiza automaticamente.'
-      : 'O servidor não permitiu o isolamento. A administração pode ativar o modo web.'
-    else if (!row.position && !row.active && key === 'ready')
-      $('message').textContent = session.engine === 'native'
-        ? 'Abra seu espaço com projetos, terminal e agentes. Ao terminar, volte aqui para liberar a vaga.'
-        : 'No modo web você pode conversar com modelos por API e editar arquivos de texto. Terminal e agentes ficam desativados.'
-    $('engine').textContent = session.engine === 'native' ? 'Harness completo' : session.engine === 'web' ? 'Harness Web' : 'Harness'
-    $('deepseek').hidden = !(row.remoteLogin && row.active)
-  }
   $('lease').textContent = row.active ? 'Sessão até ' + fmt(row.until) + '.' :
     'Cada sessão dura até ' + row.minutes + ' minutos. Seus dados continuam disponíveis na próxima entrada.'
 }
@@ -136,8 +120,6 @@ function displayAdmin({ people, stats, events, standby }) {
   $('capacity').textContent = 'Orçamento de ' + stats.budget + ' MB · Portal com ' + stats.portalRSS + ' MB em uso · ' +
     stats.ram + ' MB por aplicação · ' + ({manual:'Instalação manual',api:'Instalação pela API',
       auto:'Criação automática pela API',pool:'Atribuição automática por ordem de chegada'})[stats.mode]
-  if (session.single) $('capacity').textContent = 'Aplicação única · ' + stats.budget +
-    ' MB configurados · Portal usando ' + stats.portalRSS + ' MB · Ordem de chegada'
   if (standby.length) $('capacity').textContent += ' · Ambientes sem titular — ' +
     standby.map(w=>new URL(w.origin).hostname + (w.online ? ' (pronto)' : ' (desconectado)')).join(', ')
   $('members').replaceChildren()
@@ -191,11 +173,11 @@ async function refresh() {
     $('account').hidden = !session.me
     $('access').hidden = !!session.me
     $('admin').hidden = !session.admin
-    $('member').hidden = !session.me || (!!session.admin && !session.single)
+    $('member').hidden = !session.me || !!session.admin
     if (session.me) {
       document.querySelectorAll('.email').forEach(n => { n.textContent = session.me.email })
       if (session.admin) displayAdmin(session.admin)
-      if (!session.admin || session.single) displayMember(session.runtime)
+      else displayMember(session.runtime)
     } else {
       $('signup').disabled = !session.registration
       $('closed').hidden = session.registration
@@ -203,7 +185,7 @@ async function refresh() {
     }
   } finally { refreshing = false }
 }
-async function openSpace(login = false) {
+async function openSpace() {
   if (joining) return
   joining = true
   $('open').disabled = true
@@ -211,10 +193,6 @@ async function openSpace(login = false) {
     const result = await request('open', {})
     inQueue = !!result.position
     awaitingReady = session.automatic && ['requested','building','connecting'].includes(result.state)
-    if (session.single && /^\/_app\/[\w-]{43}\/$/.test(result.path)) {
-      location.assign(result.path + (login ? '_vertra/deepseek' : ''))
-      return
-    }
     if (result.ticket) {
       const form = element('form')
       form.method = 'post'
@@ -264,7 +242,6 @@ $('password-form').onsubmit = act(async () => {
   notice('Senha atualizada.')
 })
 $('open').onclick = act(openSpace)
-$('deepseek').onclick = act(() => openSpace(true))
 $('release').onclick = act(async () => { inQueue = awaitingReady = false; await request('stop', {}); await refresh() })
 $('search').oninput = () => displayAdmin(session.admin)
 $('registration').onclick = act(async () => {

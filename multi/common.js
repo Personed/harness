@@ -41,14 +41,14 @@ export function secure(req, origin) {
       (req.method !== 'GET' && req.headers.origin !== origin)) fail(403)
   if (req.headers['sec-fetch-site'] && !['none', 'same-origin'].includes(req.headers['sec-fetch-site'])) fail(403)
 }
-export async function body(req, form = false, maxBytes = 8192) {
+export async function body(req, form = false) {
   if (req.method !== 'POST') fail(405)
   const type = req.headers['content-type']?.split(';')[0].trim()
   if (type !== (form ? 'application/x-www-form-urlencoded' : 'application/json')) fail(415)
   const buffer = []
   let length = 0
   for await (const part of req) {
-    if ((length += part.length) > maxBytes) fail(413, 'Pedido grande demais.')
+    if ((length += part.length) > 8192) fail(413, 'Pedido grande demais.')
     buffer.push(part)
   }
   const value = Buffer.concat(buffer).toString('utf8')
