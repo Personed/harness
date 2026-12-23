@@ -1,8 +1,10 @@
+import { platform } from './multi/platform.js'
 import { integer, parseOrigin } from './multi/common.js'
 import { portal } from './multi/portal.js'
 
 process.umask(0o077)
 const env = process.env
+console.log("Harness native preflight " + JSON.stringify(platform()))
 const app = await portal({ origin: parseOrigin(env.DSH_PUBLIC_URL), env })
 app.server.listen(integer(env.PORT, 80, 1, 65535), '0.0.0.0', () => console.log('Harness web pronto'))
 

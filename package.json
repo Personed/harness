@@ -19,6 +19,7 @@
     "build:web": "node multi/build.js"
   },
   "dependencies": {
+    "@deepseek-ai/node-addon-system": "0.1.2",
     "fflate": "0.8.4",
     "tar": "8.1.12"
   },
