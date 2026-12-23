@@ -934,6 +934,12 @@ describe('web e2e: settings modal and General preferences', () => {
       await dialog.getByText(`Current version: ${version}`, { exact: true }).waitFor()
       const snapshot = await captureStableAria(unsupportedPage, '[role="dialog"]', fresh.workspaceCwd, versionCapture)
       await compareOrRefreshGolden(DIALOG_EN_EXPECTED, snapshot, MODE)
+      await dialog.getByRole('button', { name: 'Dreaming', exact: true }).click()
+      const memory = dialog.getByRole('region', { name: 'Memory and Dreaming', exact: true })
+      await memory.waitFor()
+      await expect.poll(() => memory.getByText('Loading…').count()).toBe(0)
+      expect(await memory.getByRole('alert').count()).toBe(0)
+      expect(await memory.getByRole('switch', { checked: true }).count()).toBe(0)
       expect(unsupportedTripwire.pageErrors).toEqual([])
       expect(unsupportedTripwire.warnings).toEqual([])
     } finally {

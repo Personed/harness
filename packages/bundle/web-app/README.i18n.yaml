@@ -18,8 +18,8 @@
   en: 1f69a4c52a27e7e5
   zh: e4431a252fb86f7c
 /deepseek-ai-dsh-web-app/use-this-package/starting-the-web-gui:
-  en: 532eb3f4c02ae3f0
-  zh: 1ce281f677ec29c7
+  en: 4482a0da255c3d4b
+  zh: 87f4e33d2b22d895
 /deepseek-ai-dsh-web-app/use-this-package/configuration:
   en: 89bdba7e5393af2a
   zh: 742bcc5e02c6b44a
@@ -53,6 +53,18 @@
 /deepseek-ai-dsh-web-app/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
+/deepseek-ai-dsh-web-app/model-experience/dreaming:
+  en: f824db1a84dd65ef
+  zh: f824db1a84dd65ef
+/deepseek-ai-dsh-web-app/model-experience/dreaming/what-the-model-sees:
+  en: 7210ffd7f80add3f
+  zh: f6bab298e12a6277
+/deepseek-ai-dsh-web-app/model-experience/dreaming/token-effect:
+  en: be1df9600f26a6e1
+  zh: 2a953272b198356f
+/deepseek-ai-dsh-web-app/model-experience/dreaming/kv-cache-effect:
+  en: afb50c9440180424
+  zh: d0ada7b0a187bead
 /deepseek-ai-dsh-web-app/model-experience/dsh-documentation-skill:
   en: 276322084b9659d1
   zh: 759aae367669520a

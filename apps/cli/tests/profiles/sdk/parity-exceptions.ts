@@ -6,6 +6,7 @@ import type { ParityException } from './parity.ts'
 
 const modelSelection = 'Desktop enables subagent model selection and discovery; SDK delegation inherits the caller model by default.'
 const webSurface = 'Desktop tells the model about the Web GUI that serves it; the SDK has no graphical surface.'
+const dreaming = 'Desktop registers a workspace memory context that stays empty until its Web owner enables recall and approves a memory. The SDK has no review surface.'
 const harnessSource = 'Desktop composes harness-dev-context to name the Harness checkout that serves its GUI; SDK embedders do not run the GUI.'
 const primaryRuntime = 'Desktop always ships the primary runtime and selects it for the desktop profile; the SDK uses it only when the caller provides DSH_PRIMARY_RUNTIME or downloads it, and otherwise points the Office skills at the user Python.'
 const presetRegistry = 'Desktop mounts each Session agent from an agent preset selected through the registry; the SDK composes its agent rows directly, so its base row stays disabled.'
@@ -21,6 +22,7 @@ export const parityExceptions: readonly ParityException[] = [
   { kind: 'config', key: 'tool-subagent:/config/modelDiscovery', reason: modelSelection },
   { kind: 'section', key: 'app:web-surface', side: 'desktop', reason: webSurface },
   { kind: 'section', key: 'runtime-context/app:web-surface', side: 'desktop', reason: webSurface },
+  { kind: 'section', key: 'runtime-context/dreaming', side: 'desktop', reason: dreaming },
   { kind: 'section', key: 'harness:source', side: 'desktop', reason: harnessSource },
   { kind: 'section', key: 'runtime-context/harness:source', side: 'desktop', reason: harnessSource },
   { kind: 'config', key: 'tool-plugin-manager:/disabled',
@@ -45,6 +47,7 @@ export const parityExceptions: readonly ParityException[] = [
 const graphicalContext: readonly ParityException[] = [
   { kind: 'section', key: 'app:web-surface', side: 'desktop', reason: webSurface },
   { kind: 'section', key: 'runtime-context/app:web-surface', side: 'desktop', reason: webSurface },
+  { kind: 'section', key: 'runtime-context/dreaming', side: 'desktop', reason: dreaming },
   { kind: 'section', key: 'harness:source', side: 'desktop', reason: harnessSource },
   { kind: 'section', key: 'runtime-context/harness:source', side: 'desktop', reason: harnessSource },
 ]
@@ -90,6 +93,8 @@ export const presetConfigParityExceptions: readonly ParityException[] = [
   ]),
   { kind: 'config', key: 'device-hub', side: 'desktop',
     reason: 'Device Hub tracks browser logins and presence for the Web client. The SDK has no browser login.' },
+  { kind: 'config', key: 'dreaming', side: 'desktop',
+    reason: 'Dreaming requires a signed-in Web owner to authorize workspace history and review memories. The SDK has no browser settings or scheduled memory worker.' },
   ...desktopOnlyRows(desktopOnly, ['desktop-product-telemetry', 'product-analytics']),
   { kind: 'config', key: 'web-runtime', side: 'desktop', reason: webSurface },
   { kind: 'config', key: 'harness-dev-context', side: 'desktop', reason: harnessSource },

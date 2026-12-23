@@ -48,6 +48,14 @@ dsh --profile web --no-open --port 8080
 
 已保存的模型选择覆盖组合默认值。设置卡接受兼容 Messages 的 API 地址与凭据引用。
 
+每个工作区的 **设置 → Dreaming** 默认关闭。先检查提供方地址，授权已配置的远程模型并保存。手动模式只使用一个模型。自动模式优先把短批次交给第一个模型，达到 4,000 字节的批次优先交给第二个模型。经济模式按用户填写的每百万 token 综合美元单价从低到高选择。只有自动和经济模式会在临时故障后尝试其他已授权的路由。
+
+选择 **Dream now** 立即运行，或设置每日空闲后处理一个批次。Host 需保持在线。默认从圣保罗时间 03:00 开始，等待工作区空闲 30 分钟。在 **Memories** 中核对建议和来源。批准同一主题的新版本会归档旧版本。skill 构想仅供审阅。单独开启 **Use approved memories in conversations** 后，已授权模型的后续轮次才能加入记忆。删除记忆会保留原有会话历史，包括切换模型前已加入的上下文。
+
+Host 在 `dreaming` 存储域中按工作区保存记录。默认的 30 天窗口适用于来源筛选、待审和已归档条目，以及最多 50 条运行日志。已批准的记忆保留至删除或归档。可在 **Dream Journal** 查看各次尝试和用量。在仓库根目录运行 `node --test packages/bundle/web-app/tests/dreaming.test.mjs` 即可在无凭据的情况下验证采集、路由、审核和调度。
+
+每个已授权的模型都可能通过其配置的端点收到近期用户消息的片段。使用默认设置时，DeepSeek API、SubQ 和 NVIDIA NIM 的端点分别为 `api.deepseek.com`、`api.subq.ai` 和 `integrate.api.nvidia.com`。[DeepSeek 请求元数据规则](../../../docs/deepseek-llm-api-wire-extensions.zh.md)仍然适用。先取消运行中的任务，再关闭 **Enable Dreaming** 并保存，即可停止后续分析和召回。已保存的条目仍可在 **Memories** 中审核或删除，已经发送的数据无法撤回。
+
 ### 配置
 
 `chat` 预设通过[原生工具注册表](../../core/tool-registry-native/README.zh.md#use-this-package)将模型可调用的工具限制为 `web_search` 和 `web_fetch`。每个工具仍取决于 [Web 提供方是否可用](../../web/tool-web/README.zh.md)。聊天模式省略[工作目录这一行](../../context/working-directory-context/README.zh.md#use-this-package)，保留日期、星期、平台和语言提醒。
@@ -162,6 +170,20 @@ URL 行与浏览器交接都是就绪信号：监督方一观察到该行就发�
 
 <a id="model-experience"></a>
 ## 模型体验
+
+### Dreaming
+
+#### 模型看到什么
+
+每次运行从所选工作区已结束的轮次中提取最多 32 条带编号的用户消息片段，交给已授权的模型。采集时跳过附件、工具输出、助手回复、已归档的会话和继承的历史。凭据过滤可能遗漏敏感信息。模型不获得任何工具，只返回带来源引用的结构化建议。启用记忆召回后，普通会话最多收到五条已批准的背景信息。
+
+#### Token 影响
+
+每个工作区默认按 UTC 日分配 50,000 token。每次尝试在发出请求前预留估算用量，收到提供方报告后据实调整。估算费用可能与账单不同。召回的文本还会计入会话请求。
+
+#### KV Cache 影响
+
+记忆整理使用独立请求。召回在需要时追加运行时上下文，保留原有会话前缀。
 
 ### DSH 文档 skill
 

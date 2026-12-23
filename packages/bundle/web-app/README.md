@@ -48,6 +48,14 @@ The sign-in page presents token entry and pairing in separate cards. Paste eithe
 
 Saved model selections override the composition default. The settings card accepts a Messages-compatible API address and a credential reference.
 
+**Settings → Dreaming** is off by default for each workspace. Check the provider endpoints, authorize configured remote models and save before running. Manual uses one model. Automatic prefers the first model for short batches and the second for batches of 4,000 bytes or more. Economy tries the lowest operator-supplied blended USD rate per million tokens first. Only Automatic and Economy retry temporary failures on other authorized routes.
+
+Select **Dream now** or schedule one daily batch after an idle interval. The Host must be online. Defaults are 03:00 in São Paulo and 30 minutes idle. Review suggestions and their sources under **Memories**. Approving a replacement archives the earlier approved item on that topic. Skill ideas are review notes only. Enable **Use approved memories in conversations** separately to add context to future turns on authorized models. Deleting a memory preserves existing chat history, including context already added before a model switch.
+
+The Host stores workspace records in the `dreaming` storage domain. The 30-day default window covers source selection, pending and archived items and up to 50 journal entries. Approved facts persist until removed or archived. Check **Dream Journal** for attempts and usage. From a checkout, run `node --test packages/bundle/web-app/tests/dreaming.test.mjs` to exercise collection, routing, review and scheduling without credentials.
+
+Each authorized model can receive excerpts of your recent messages at its configured endpoint. Examples include DeepSeek API at `api.deepseek.com`, SubQ at `api.subq.ai` and NVIDIA NIM at `integrate.api.nvidia.com` with their default settings. The [DeepSeek request metadata rules](../../../docs/deepseek-llm-api-wire-extensions.md) still apply. Cancel any running job, turn off **Enable Dreaming** and save to stop future analysis and recall. This leaves stored items available under **Memories** for review or deletion and cannot undo past transmissions.
+
 ### Configuration
 
 The `chat` preset limits model calls to `web_search` and `web_fetch` through its [native tool registry](../../core/tool-registry-native/README.md#use-this-package). Each tool still depends on [Web provider availability](../../web/tool-web/README.md). Chat omits the [working directory line](../../context/working-directory-context/README.md#use-this-package) and keeps the date, weekday, platform and language reminder.
@@ -162,6 +170,20 @@ Read these pages when you want to go deeper into the shared core, the browser re
 
 <a id="model-experience"></a>
 ## Model Experience
+
+### Dreaming
+
+#### What the model sees
+
+Each run sends up to 32 numbered excerpts from user messages in completed turns of the selected workspace to an authorized model. The worker excludes attachments, tool output, assistant replies, archived sessions and inherited history. Its credential filter can miss sensitive information. The model receives no tools and returns structured suggestions with source references. Optional recall supplies up to five approved facts as background in ordinary chat.
+
+#### Token effect
+
+The default workspace budget is 50,000 tokens per UTC day. Each attempt reserves an estimate before dispatch and reconciles reported usage when available. Estimated charges can differ from the bill. Recalled text also counts toward the chat request.
+
+#### KV Cache effect
+
+Consolidation uses a separate request. Recall appends a runtime context entry when needed and leaves the existing conversation prefix intact.
 
 ### DSH documentation skill
 
