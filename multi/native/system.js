@@ -11,7 +11,7 @@ export const system = [
   '/bin','/sbin','/usr/bin','/usr/sbin','/usr/lib','/usr/lib64','/usr/libexec','/usr/share','/usr/include',
   '/usr/local/bin','/usr/local/lib','/usr/local/include','/usr/local/share','/lib','/lib64',
   '/etc/passwd','/etc/group','/etc/hosts','/etc/hostname','/etc/resolv.conf','/etc/nsswitch.conf',
-  '/etc/ssl/certs','/etc/ld.so.cache','/etc/fonts','/etc/localtime','/etc/os-release','/etc/alternatives',
+  '/etc/ssl/certs','/etc/ssl/openssl.cnf','/etc/ld.so.cache','/etc/fonts','/etc/localtime','/etc/os-release','/etc/alternatives',
   '/etc/gitconfig','/etc/mime.types','/etc/protocols','/etc/services','/etc/ca-certificates',
   '/proc/cpuinfo','/proc/meminfo','/proc/stat','/proc/uptime','/proc/sys/kernel/random/uuid',
   '/sys/devices/system/cpu','/sys/fs/cgroup/memory.max','/sys/fs/cgroup/memory.current',

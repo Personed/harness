@@ -12,7 +12,8 @@ app.server.listen(integer(env.PORT, 80, 1, 65535), '0.0.0.0', () => console.log(
 if (host.landlock === 'full') {
   import('./multi/native/probe.js').then(({ checkTools }) => checkTools())
     .then(tools => console.log('Harness native tools ' + JSON.stringify(tools)))
-    .catch(error => console.warn('Harness native check failed', error.code || error.name))
+    .then(async () => console.log('Harness native host ' + JSON.stringify(await (await import('./multi/native/verify.js')).verifyHost())))
+    .catch(error => console.warn('Harness native check failed', error.code || (error.message.startsWith('Native host') ? error.message : error.name)))
 }
 
 let closing = false
