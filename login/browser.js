@@ -83,7 +83,8 @@ export function serve(issuer) {
       handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false,
       defaultViewport: { width, height, deviceScaleFactor: 1 },
       timeout: 12_000, protocolTimeout: 20_000, downloadBehavior: { policy: 'deny' },
-      args: ['--disable-gpu', '--disable-webgl', '--disable-dev-shm-usage', '--disable-extensions',
+      args: ['--enable-low-end-device-mode', '--disable-software-rasterizer', '--disable-smooth-scrolling',
+        '--disable-gpu', '--disable-webgl', '--disable-dev-shm-usage', '--disable-extensions',
         '--disable-background-networking', '--disable-sync', '--disable-print-preview', '--mute-audio',
         '--disk-cache-size=4194304', '--media-cache-size=1048576', '--lang=pt-BR'],
     })

@@ -15,7 +15,7 @@ export async function launchViewer(controls, worker = new URL('./worker.js', imp
     signal.throwIfAborted()
     child = fork(fileURLToPath(worker), [], {
       cwd: dir, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], serialization: 'advanced',
-      execArgv: ['--max-old-space-size=96'],
+      execArgv: ['--max-old-space-size=80', '--max-semi-space-size=2', '--optimize-for-size'],
       // The browser must never inherit API keys, model configuration or debugging flags.
       env: { HOME: dir, TMPDIR: dir, LANG: 'C.UTF-8', PATH: '/usr/local/bin:/usr/bin:/bin' },
     })

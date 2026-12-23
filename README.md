@@ -43,6 +43,14 @@ O administrador é criado antes de o servidor aceitar cadastros. Todo cadastro p
 
 ## 2. Liberar ambientes
 
+### Duas aplicações prontas para aprovação
+
+Se os dois ambientes já aparecem como **pronto** em **Visão geral**, o membro só precisa criar uma conta e escolher **Solicitar ambiente**. O administrador abre **Contas e ambientes**, confere o e-mail do solicitante e escolhe **Liberar ambiente → Confirmar**. O portal atribui uma aplicação livre àquela conta. **Encerrar ambiente** termina a execução e preserva o vínculo e os arquivos. Para trabalhar no Harness, o próprio administrador também usa uma conta de membro.
+
+Para pré-configurar esse modo, instale uma aplicação vazia por vaga com `MULTI_ROLE=worker`, `MULTI_PORTAL_URL` e uma `MULTI_WORKER_KEY` exclusiva (32 bytes aleatórios em base64url sem preenchimento). No portal, configure `MULTI_POOL` com pares `origemHTTPS|sha256` separados por vírgula. Use o SHA-256 hexadecimal dos caracteres da chave de cada aplicação. O portal só permite a liberação após receber uma confirmação de que o volume está vazio. Mantenha o provisionamento manual.
+
+Para validar antes de abrir, use `portal-check` e `worker-check` apenas em instalações novas. Esses perfis usam armazenamento temporário e restringem cadastros ao domínio de teste `example.invalid`. Depois da validação, configure `MULTI_ROLE` como `worker` nos dois ambientes e depois como `portal` no portal, reiniciando cada aplicação. Confira se as duas aparecem prontas e sem vínculos. Use `/healthz` para distinguir a preparação (`starting`) do serviço iniciado (`ok`).
+
 ### Instalação manual sem chave da Vertra
 
 1. O membro escolhe **Criar conta** e **Solicitar ambiente**. O e-mail identifica o login. Não há confirmação por e-mail nem recuperação por SMTP.

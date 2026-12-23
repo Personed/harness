@@ -29,15 +29,17 @@ export function runtime({ dir, port = 3080, onExit }) {
     if (running) return running.ready
     for (const p of [home, workspace, join(dir, 'tmp')]) mkdirSync(p, { recursive: true, mode: 0o700 })
     const host = new URL(origin).host
-    const heap = ram < 768 ? 192 : 320
+    const vm = ram < 768
+      ? ['--max-old-space-size=192', '--max-semi-space-size=2', '--optimize-for-size']
+      : ['--max-old-space-size=320']
     const child = spawn(process.execPath, [
-      '--max-old-space-size=' + heap, join(codeRoot, 'node_modules', '.bin', 'dsh'), 'web',
+      ...vm, join(codeRoot, 'node_modules', '.bin', 'dsh'), 'web',
       '--patch', join(codeRoot, 'vertra.patch.yml'), '--no-open', '--host', '127.0.0.1', '--port', String(port),
       '--public-url', origin, '--trusted-host', host,
     ], {
       cwd: workspace, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
       env: { HOME: dir, TMPDIR: join(dir, 'tmp'), PATH: process.env.PATH, NO_COLOR: '1',
-        LANG: 'C.UTF-8', DSH_PUBLIC_URL: origin, DSH_HOME: home, UV_THREADPOOL_SIZE: '2' },
+        LANG: 'C.UTF-8', DSH_PUBLIC_URL: origin, DSH_HOME: home, UV_THREADPOOL_SIZE: '2', MALLOC_ARENA_MAX: '2' },
     })
     const prefix = 'dsh web: ' + origin + '/?token='
     child.stderr.resume()
