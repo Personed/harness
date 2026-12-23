@@ -17,7 +17,7 @@ export const system = [
   '/sys/devices/system/cpu','/sys/fs/cgroup/memory.max','/sys/fs/cgroup/memory.current',
   '/sys/fs/cgroup/memory.stat','/sys/fs/cgroup/cpu.max',process.execPath,
 ].filter(p => existsSync(p))
-export const devices = ['/dev/null','/dev/zero','/dev/random','/dev/urandom','/dev/tty','/dev/ptmx','/dev/pts']
+export const devices = ['/dev/null','/dev/zero','/dev/random','/dev/urandom','/dev/tty','/dev/ptmx']
   .filter(p => existsSync(p))
 
 export function environment(volume, origin) {

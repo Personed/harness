@@ -22,14 +22,16 @@ const tools = {
   python:check(()=>exec('python3',['-I','-c','print(2+2)'])==='4'),
   compiler:check(()=>exec('cc',['--version']).length>0),
 }
+console.error('verified',JSON.stringify(tools))
 tools.pty = await new Promise(resolve=>{
   let child
   try { child=pty.spawn('/bin/bash',['-c','printf terminal'],{cwd:process.cwd(),env:process.env}) }
   catch { return resolve(false) }
   let output=''
-  const timer=setTimeout(()=>{child.kill();resolve(false)},4000)
+  const timer=setTimeout(()=>{try { child.kill() } catch {} resolve(false)},4000)
   child.onData(s=>{output+=s})
   child.onExit(()=>{clearTimeout(timer);resolve(output.includes('terminal'))})
 })
+console.error('tty',String(tools.pty))
 tools.chromium = await checkBrowser().catch(()=> 'unavailable')
 console.log(JSON.stringify(tools))
