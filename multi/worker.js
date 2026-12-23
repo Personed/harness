@@ -36,7 +36,7 @@ export async function worker({ portalURL, key, env, dir = resolve('data/tenant')
     throw Error('Use uma chave de ambiente exclusiva. Nunca configure segredos do portal no ambiente.')
   if (['portal','workspace','dsh','login.txt'].some(p => existsSync(join(dir, '..', p))))
     throw Error('Use uma aplicação nova, sem os dados do portal ou de outro Harness.')
-  const call = transport || (async fields => {
+  const send = transport || (async fields => {
     const res = await fetch(portalURL + '/internal/worker', {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(6500),
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
@@ -45,6 +45,7 @@ export async function worker({ portalURL, key, env, dir = resolve('data/tenant')
     if (!res.ok) fail(403)
     return res.json()
   })
+  const call = fields => send({ ...fields, checking: env.MULTI_ROLE === 'worker-check' })
   let identity, auth, connecting, stopping = false
   const sockets = new Set()
   const engine = runtime({ dir, port, onExit: () => void shutdown() })
@@ -58,7 +59,12 @@ export async function worker({ portalURL, key, env, dir = resolve('data/tenant')
     if (connecting || stopping) return
     connecting = true
     try {
-      const { id, uid, origin } = identity ?? await call({ action: 'identify' })
+      const { id, uid, origin, waiting } = identity ?? await call({ action: 'identify' })
+      if (waiting) {
+        if (!id || parseOrigin(origin) === portalURL || (existsSync(dir) && readdirSync(dir).length)) fail(403)
+        await call({ action: 'standby', id, origin })
+        return
+      }
       if (!id || !uid || parseOrigin(origin) === portalURL) fail(403)
       lockIdentity(dir, portalURL, origin, uid, id)
       const data = await call({ action: 'heartbeat', id, origin, rss: memory() })

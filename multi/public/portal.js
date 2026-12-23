@@ -24,6 +24,7 @@ const message = {
   refused: 'A Vertra não conseguiu criar o ambiente. Fale com a administração.',
 }
 const actions = {
+  approve: ['Liberar ambiente', 'Vincular uma aplicação livre exclusivamente a esta pessoa? O vínculo será permanente.'],
   suspend: ['Suspender', 'Encerra o ambiente e bloqueia todos os acessos. Os dados serão mantidos.'],
   restore: ['Reativar', 'Libera o acesso desta conta novamente.'],
   stop: ['Encerrar ambiente', 'Interrompe a execução atual. Salve o trabalho antes de continuar.'],
@@ -40,6 +41,7 @@ const audit = { 'member.created':'Cadastro', 'admin.created':'Administrador cria
   'admin.create':'Criação solicitada', 'admin.retry':'Reserva liberada', 'admin.reconcile':'Domínio confirmado',
   'worker.reserved':'Ambiente reservado','worker.created':'Aplicação criada','worker.error':'Falha na instalação',
   'worker.rotated':'Chave do ambiente alterada',
+  'admin.approve':'Ambiente liberado',
   'admin.retire':'Aplicação desativada',
   'environment.start':'Ambiente iniciado','environment.stop':'Ambiente encerrado','password.changed':'Senha alterada',
   'registration.open':'Cadastros abertos','registration.closed':'Cadastros pausados' }
@@ -93,7 +95,7 @@ function showAction(action, user) {
   $('decision').querySelector('[role=alert]').textContent = ''
   $('decision').showModal()
 }
-function displayAdmin({ people, stats, events }) {
+function displayAdmin({ people, stats, events, standby }) {
   $('registration').textContent = session.registration ? 'Pausar cadastros' : 'Abrir cadastros'
   $('stats').replaceChildren()
   for (const [key, value] of [['Contas',stats.total],['Em uso',stats.running + ' / ' + stats.limit],
@@ -104,6 +106,8 @@ function displayAdmin({ people, stats, events }) {
   }
   $('capacity').textContent = 'Orçamento de ' + stats.budget + ' MB · Portal com ' + stats.portalRSS + ' MB em uso · ' +
     stats.ram + ' MB por aplicação · Instalação ' + ({manual:'manual',api:'pela API',auto:'automática'})[stats.mode]
+  if (standby.length) $('capacity').textContent += ' · Aguardando aprovação — ' +
+    standby.map(w=>new URL(w.origin).hostname + (w.online ? ' (pronto)' : ' (desconectado)')).join(', ')
   $('members').replaceChildren()
   const visible = people.filter(u => u.email.includes($('search').value.trim().toLowerCase()))
   if (!visible.length) $('members').append(element('p',people.length ? 'Nenhum resultado.' : 'Ainda não há contas cadastradas.'))
@@ -123,7 +127,8 @@ function displayAdmin({ people, stats, events }) {
       if (u.state === 'refused') add('retry')
       if (u.state === 'review') add('reconcile')
       if (u.origin) add('rotate')
-      if (!u.workerId && stats.free) {
+      if (u.state === 'requested' && standby.some(w=>w.online)) add('approve')
+      if (!u.workerId && stats.unallocated) {
         if (stats.mode !== 'manual') add('create')
         add('bind')
       }
@@ -149,6 +154,7 @@ async function refresh() {
     const next = await request('state')
     if (session?.me && session.me.id !== next.me?.id) return location.replace('/')
     session = next
+    if (session.checking) notice('Validação temporária. Aguarde a abertura do cadastro público. Os dados desta etapa serão descartados.')
     $('loading').hidden = true
     $('account').hidden = !session.me
     $('access').hidden = !!session.me

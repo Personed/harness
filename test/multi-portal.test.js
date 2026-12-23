@@ -7,6 +7,7 @@ import { unzipSync } from 'fflate'
 import { admin, fixture, names, people, site, send } from './multi-fixture.js'
 import { configure } from '../multi/portal.js'
 import { createApp } from '../multi/provider.js'
+import { digest, secret } from '../multi/common.js'
 
 test('public signup never grants an admin role, has no launch token, and isolates identities', async t => {
   const f=await fixture(t)
@@ -155,4 +156,49 @@ test('retiring a disconnected application frees capacity without recycling its h
   assert.equal((await action('bind',uid[1],names[1])).status,200)
   const stale=await send(f.port,site,'/internal/worker',{action:'identify'},null,{origin:'',authorization:'Bearer '+key})
   assert.equal(stale.status,403)
+})
+
+test('preinstalled applications stay empty until an administrator approves an explicit request', async t=>{
+  const keys=[secret(),secret()]
+  const env={MULTI_POOL:names.map((n,i)=>n+'|'+digest(keys[i])).join(',')}
+  const f=await fixture(t,{env})
+  const op=(await f.api('login',admin)).cookie
+  const report=async()=> (await f.api('state',null,op)).json.admin
+  const a=(await f.api('register',people[0])).cookie
+  const uid=(await f.api('state',null,a)).json.me.id
+  const approve=(who)=>f.api('admin',{action:'approve',uid},who)
+  for(let i=0;i<2;i++) {
+    const w=await f.launch(i,keys[i])
+    assert.equal((await w.request('/')).status,503)
+  }
+  assert.equal((await report()).standby.filter(w=>w.online).length,2)
+  assert.equal((await report()).stats.free,2)
+  assert.equal((await report()).stats.unallocated,0)
+  assert.equal((await approve(op)).status,409)
+  assert.equal((await f.api('open',{},a)).json.state,'requested')
+  assert.equal((await approve(a)).status,403)
+  assert.equal((await f.api('admin',{action:'bind',uid,origin:'https://third.example'},op)).status,409)
+  assert.equal((await approve(op)).status,200)
+  assert.equal((await approve(op)).status,409)
+  const active=await f.launch(0,keys[0])
+  const entry=await f.api('open',{},a)
+  assert.equal(entry.json.origin,names[0])
+  assert.equal((await active.join(entry.json.ticket)).status,200)
+  assert.equal((await report()).standby.length,1)
+  await f.restart()
+  assert.equal((await report()).standby.length,1)
+  assert.equal((await report()).people[0].origin,names[0])
+  assert.equal((await report()).stats.free,1)
+})
+test('validation environments reject production workers and public signups', async t=>{
+  const key=secret(), env={MULTI_ROLE:'portal-check',MULTI_POOL:names[0]+'|'+digest(key)}
+  const f=await fixture(t,{env})
+  const ident=checking=>send(f.port,site,'/internal/worker',{action:'identify',checking},null,
+    {origin:'',authorization:'Bearer '+key})
+  assert.equal((await ident(false)).status,403)
+  assert.equal((await ident(true)).json.waiting,true)
+  assert.equal((await f.api('register',people[0])).status,403)
+  assert.equal((await f.api('register',{...people[0],email:'first@example.invalid'})).status,200)
+  assert.throws(()=>configure(site,{MULTI_POOL:env.MULTI_POOL+','+env.MULTI_POOL}))
+  assert.throws(()=>configure(site,{MULTI_POOL:env.MULTI_POOL,MULTI_PROVISION:'auto',VERTRA_API_KEY:'dev'}))
 })

@@ -74,13 +74,32 @@ export async function createApp({ apiKey, origin, key, ram, id, region }, reques
 export function provider(db, config, create = createApp) {
   const { apiKey, origin, ram, slots, region, auto } = config
   const inFlight = new Set()
-  const reserved = url => !!db.get('SELECT 1 FROM workers WHERE origin=? UNION ALL SELECT 1 FROM retired WHERE origin=?',url,url)
+  const used = url => !!db.get('SELECT 1 FROM workers WHERE origin=? UNION ALL SELECT 1 FROM retired WHERE origin=?',url,url)
+  const pool = config.pool
+  for (const [hash, item] of pool) {
+    if (used(item.origin)) pool.delete(hash)
+    else if (db.get('SELECT 1 FROM workers WHERE keyhash=?',hash)) throw Error('Chave já vinculada.')
+  }
+  const reserved = url => used(url) || [...pool.values()].some(item=>item.origin===url)
+  const standby = () => [...pool.values()].map(({origin,seen})=>({origin,online:Date.now()-seen<35000}))
   function capacity() {
     const { n, used } = db.get('SELECT count(*) n, coalesce(sum(ram),0) used FROM workers')
     return Math.max(0, Math.min(slots - n, Math.floor((config.budget - 512 - used) / ram)))
   }
+  const unallocated = () => Math.max(0,capacity()-pool.size)
+  function approve(uid) {
+    const row = db.user(uid)
+    if (!row?.requested || row.role !== 'member' || row.disabled || db.worker(uid))
+      fail(409, 'A conta precisa ter uma solicitação pendente.')
+    const entry = [...pool.entries()].find(([,item])=>Date.now()-item.seen<35000)
+    if (!entry || !capacity()) fail(409, 'Não há ambientes livres conectados.')
+    const [hash,item] = entry
+    db.run("INSERT INTO workers(id,uid,origin,keyhash,state,ram) VALUES(?,?,?,?,'connecting',?)",
+      item.id,uid,item.origin,hash,item.ram)
+    pool.delete(hash)
+  }
   function reserve(uid, url, actor) {
-    if (!capacity()) fail(409, 'Todos os contêineres estão reservados.')
+    if (!unallocated()) fail(409, 'Todos os contêineres estão reservados.')
     const row = db.user(uid)
     if (!row || row.role !== 'member' || row.disabled || db.worker(uid)) fail(409, 'Conta indisponível.')
     if (url && (url === origin || reserved(url))) fail(409, 'Domínio já reservado.')
@@ -146,5 +165,5 @@ export function provider(db, config, create = createApp) {
     if (row) provision(row.id, 'system')
   }
   db.run("UPDATE workers SET state='review',error='Confira a criação no painel.' WHERE state='building'")
-  return { capacity, reserved, manual, retire, rotate, schedule, provision, drain: () => Promise.allSettled([...inFlight]) }
+  return { capacity, unallocated, standby, approve, reserved, manual, retire, rotate, schedule, provision, drain: () => Promise.allSettled([...inFlight]) }
 }

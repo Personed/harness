@@ -48,8 +48,16 @@ export function broker(db, config) {
     return { ticket: raw, origin: w.origin, ...state(uid) }
   }
   function verifyWorker(key, input) {
-    if (!isSecret(key)) fail(403)
-    const w = db.get('SELECT * FROM workers WHERE keyhash=?', digest(key))
+    if (!isSecret(key) || (input.checking ?? false) !== config.checking) fail(403)
+    const hash = digest(key)
+    const standby = config.pool.get(hash)
+    if (standby) {
+      const { id, origin } = standby
+      if (input.action === 'standby' && input.id === id && input.origin === origin) standby.seen = Date.now()
+      else if (input.action !== 'identify') fail(403)
+      return { id, origin, waiting: true }
+    }
+    const w = db.get('SELECT * FROM workers WHERE keyhash=?', hash)
     if (!w || !w.origin) fail(403)
     const { uid, id, origin } = w
     const active = !db.user(uid).disabled

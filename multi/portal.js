@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { accounts, limiter, normalize, sid, ttl } from './store.js'
 import { broker } from './broker.js'
 import { provider } from './provider.js'
-import { body, checkHost, closeServer, cookie, digest, fail, html, integer, isSecret, issue, json, secret, secure, serverFor } from './common.js'
+import { body, checkHost, closeServer, cookie, digest, fail, html, integer, isSecret, issue, json, parseOrigin, secret, secure, serverFor } from './common.js'
 
 const assets = new Map([['/', 'index.html', 'text/html'], ['/portal.js', 'portal.js', 'text/javascript'],
   ['/portal.css', 'portal.css', 'text/css']].map(([route, path, type]) =>
@@ -19,7 +19,20 @@ export function configure(origin, env) {
   const auto = env.MULTI_PROVISION === 'auto'
   if (auto && !apiKey) throw Error('Provisionamento automático exige VERTRA_API_KEY no portal.')
   const remoteLogin = env.MULTI_REMOTE_LOGIN === 'true'
-  return { origin, ram, slots, limit, budget, apiKey, auto, remoteLogin, region: env.MULTI_REGION,
+  const checking = env.MULTI_ROLE === 'portal-check'
+  const pool = new Map(), domains = new Set([origin])
+  // MULTI_POOL contains public origins and key hashes only, never worker keys.
+  for (const entry of (env.MULTI_POOL || '').split(',').filter(Boolean)) {
+    const [url, hash, ...extra] = entry.trim().split('|')
+    const host = parseOrigin(url)
+    if (extra.length || !/^[a-f0-9]{64}$/.test(hash) || pool.has(hash) || domains.has(host) || pool.size >= slots)
+      throw Error('Configuração MULTI_POOL inválida.')
+    pool.set(hash, { id: secret(), origin: host, ram, seen: 0 })
+    domains.add(host)
+  }
+  if ((checking || pool.size) && auto) throw Error('Ambientes preparados exigem aprovação manual.')
+  if (checking && apiKey) throw Error('Não use chave da Vertra durante a validação.')
+  return { origin, ram, slots, limit, budget, apiKey, auto, remoteLogin, checking, pool, region: env.MULTI_REGION,
     maxUsers: integer(env.MULTI_ACCOUNT_LIMIT, 250, 1, 2000),
     duration: integer(env.MULTI_SESSION_MINUTES, 30, 2, 480) * 60_000,
     idle: integer(env.MULTI_IDLE_MINUTES, 10, 1, 60) * 60_000 }
@@ -39,7 +52,7 @@ export async function portal({ origin, env, dir = resolve('data/portal'), create
   poll.unref()
   function state(me) {
     gate.sweep()
-    const result = { registration: db.regs() }
+    const result = { registration: db.regs(), checking: config.checking }
     if (!me) return result
     result.me = { id: me.id, email: me.email, role: me.role }
     result.runtime = { ...gate.state(me.id), minutes: config.duration / 60000, remoteLogin: config.remoteLogin }
@@ -48,9 +61,10 @@ export async function portal({ origin, env, dir = resolve('data/portal'), create
         w.origin,w.rss,w.error,w.id workerId,w.app FROM users u LEFT JOIN workers w ON w.uid=u.id
         WHERE u.role='member' ORDER BY u.requested IS NULL,u.requested,u.created DESC`)
       result.admin = {
+        standby: allocation.standby(),
         people: people.map(u => ({ ...u, ...gate.state(u.id) })),
         stats: { total: people.length, running: gate.count(), waiting: gate.waiting(),
-          slots: config.slots, limit: config.limit, free: allocation.capacity(), budget: config.budget, ram: config.ram,
+          slots: config.slots, limit: config.limit, free: allocation.capacity(), unallocated: allocation.unallocated(), budget: config.budget, ram: config.ram,
           portalRSS: Math.round(process.memoryUsage.rss() / 1048576), mode: config.auto ? 'auto' : config.apiKey ? 'api' : 'manual' },
         events: db.all(`SELECT e.at, e.action, coalesce(a.email,e.actor) actor, u.email AS target
           FROM events e LEFT JOIN users a ON a.id=e.actor LEFT JOIN users u ON u.id=e.target
@@ -70,6 +84,9 @@ export async function portal({ origin, env, dir = resolve('data/portal'), create
     const user = typeof uid === 'string' && db.user(uid)
     if (!user || user.role !== 'member') fail(404, 'Conta indisponível.')
     switch (action) {
+      case 'approve':
+        allocation.approve(uid)
+        break
       case 'suspend':
       case 'restore':
         db.run('UPDATE users SET disabled=?,requested=NULL WHERE id=?', action === 'suspend' ? 1 : 0, uid)
@@ -154,6 +171,8 @@ export async function portal({ origin, env, dir = resolve('data/portal'), create
     const { url } = req
     if (url === '/api/login' || url === '/api/register') {
       const register = url === '/api/register'
+      if (register && config.checking && !normalize(data.email).endsWith('@example.invalid'))
+        fail(403, 'Validação em andamento. Aguarde a abertura do cadastro público.')
       rate('auth', 120, 60_000)
       rate('address:' + digest(normalize(data.email)), 10, 300_000)
       if (register) rate('signup', 12, 60_000)
