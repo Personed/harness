@@ -1,4 +1,6 @@
-// Single application, fixed manifest. Never include the database or the local browser.
+// Package just the tracked application and its installer. Keep local workspaces,
+// credentials, installed modules and tests out of the production archive.
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { zipSync } from 'fflate'
@@ -6,14 +8,15 @@ import { zipSync } from 'fflate'
 const root = join(import.meta.dirname, '..')
 const out = join(root, 'dist-multi')
 const files = Object.create(null)
-for (const name of ['index.js', 'LICENSE', 'vertracloud.config', 'multi/store.js', 'multi/common.js',
-  'multi/platform.js', 'multi/portal.js', 'multi/web.js', 'multi/browser/entry.js', 'multi/browser/sync.js', 'multi/browser/routes.js', 'multi/models.js',
-  'multi/public/portal.js', 'multi/public/index.html', 'multi/public/portal.css'])
-  files[name] = readFileSync(join(root, name))
-files['multi/harness.bundle'] = [readFileSync(join(root, 'multi/harness.bundle')), { level: 0 }]
-const { version, engines, dependencies } = JSON.parse(readFileSync(join(root, 'package.json')))
-files['package.json'] = Buffer.from(JSON.stringify({ name: 'harness-vertra', private: true, version,
-  type: 'module', main: 'index.js', engines, dependencies, scripts: { start: 'node index.js' } }, null, 2))
-mkdirSync(out, { recursive: true })
+const names = execFileSync('git', ['ls-files', '-z', '--', 'index.js', 'package.json', 'package-lock.json',
+  '.npmrc', 'LICENSE', 'vertracloud.config', 'vertra.patch.yml', 'components', 'dreaming', 'login',
+  'multi', 'patches'], {cwd:root, encoding:'utf8'}).split('\0').filter(Boolean)
+for (const name of names) {
+  if (/^\.|\/\./.test(name) && name !== '.npmrc') continue
+  const data = readFileSync(join(root, name))
+  files[name] = name.endsWith('.bundle') ? [data, {level:0}] : data
+}
+if (!files['multi/native/system.js'] || !files['package-lock.json']) throw Error('Missing runtime or lockfile')
+mkdirSync(out, {recursive:true})
 writeFileSync(join(out, 'harness.zip'), zipSync(files, {level:6}))
-console.log('dist-multi/harness.zip · 512 MB')
+console.log('dist-multi/harness.zip · 1536 MB')

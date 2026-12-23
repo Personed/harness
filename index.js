@@ -4,9 +4,16 @@ import { portal } from './multi/portal.js'
 
 process.umask(0o077)
 const env = process.env
-console.log("Harness native preflight " + JSON.stringify(platform()))
+const host = platform()
+console.log('Harness native preflight ' + JSON.stringify(host))
 const app = await portal({ origin: parseOrigin(env.DSH_PUBLIC_URL), env })
 app.server.listen(integer(env.PORT, 80, 1, 65535), '0.0.0.0', () => console.log('Harness web pronto'))
+
+if (host.landlock === 'full') {
+  import('./multi/native/probe.js').then(({ checkTools }) => checkTools())
+    .then(tools => console.log('Harness native tools ' + JSON.stringify(tools)))
+    .catch(error => console.warn('Harness native check failed', error.code || error.name))
+}
 
 let closing = false
 async function stop() {
