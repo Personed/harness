@@ -27,7 +27,7 @@ npm ci
 npm run pack:vertra
 ```
 
-1. Em **Novo projeto**, envie `dist-multi/portal.zip`. Ele contém o portal sem dependências de execução e uma cópia fechada do pacote do ambiente. Também é possível importar esta branch pela raiz do GitHub, o que instala as dependências completas do Harness.
+1. Em **Novo projeto**, envie `dist-multi/portal.zip`. Ele contém o portal sem dependências de execução e uma cópia fechada do pacote do ambiente. Também é possível importar esta branch pela raiz do GitHub. O perfil padrão do npm instala apenas o compactador usado para distribuir ambientes.
 2. Escolha **JavaScript / Node.js 26**, arquivo principal `index.js`, **512 MB** e início `node --max-old-space-size=144 index.js`. Deixe o comando de build vazio. Use uma instância, persistência em `data/`, HTTPS e verificação em `/healthz`.
 3. Defina as variáveis abaixo no painel privado, antes de iniciar. Use o domínio definitivo. A plataforma fornece `PORT`.
 4. Entre no portal com a conta administrativa. Depois do primeiro início e de confirmar que `data/portal` persiste, remova a senha inicial das variáveis. A senha se troca em **Minha conta**. Alterar a variável depois do primeiro início não redefine o acesso.
@@ -48,7 +48,7 @@ O administrador é criado antes de o servidor aceitar cadastros. Todo cadastro p
 1. O membro escolhe **Criar conta** e **Solicitar ambiente**. O e-mail identifica o login. Não há confirmação por e-mail nem recuperação por SMTP.
 2. Escolha um domínio HTTPS novo para uma aplicação exclusiva do membro. No portal, abra **Contas e ambientes → Vincular aplicação** e informe esse endereço.
 3. Copie as três variáveis exibidas uma vez para o painel privado da nova aplicação. São `MULTI_ROLE=worker`, `MULTI_PORTAL_URL` e `MULTI_WORKER_KEY`. Nunca forneça a chave do painel da Vertra, a senha administrativa ou credenciais compartilhadas aos ambientes.
-4. Envie **uma cópia de** `dist-multi/worker.zip` **por aplicação**. Também é possível importar a branch e ajustar o comando de início. Use Node.js 26, `index.js`, **512 MB**, início `node --max-old-space-size=80 index.js` e build vazio. A instalação do npm deve executar o `postinstall`. Ative HTTPS, WebSocket e a persistência de `data/tenant/`. Exponha somente `PORT`. A porta 3080 pertence ao Harness local.
+4. Envie **uma cópia de** `dist-multi/worker.zip` **por aplicação**. Também é possível importar a branch e ajustar o comando de início. Use Node.js 26, `index.js`, **512 MB**, início `node --max-old-space-size=80 index.js` e build vazio. Na primeira inicialização o ambiente instala suas dependências via `npm ci --include=dev` com concorrência limitada. O processo prepara a interface e o Chromium em seguida. Enquanto isso, a rota de saúde responde `starting` e o portal aguarda o ambiente. Ative HTTPS, WebSocket e a persistência de `data/tenant/`. Exponha somente `PORT`. A porta 3080 pertence ao Harness local.
 5. Aguarde o estado **Pronto** e clique em **Abrir ambiente → Abrir Harness**. Ao voltar para o portal, use **Encerrar ambiente** para interromper o processo. O link **Voltar ao portal** fica em `/_space/` no domínio do ambiente.
 
 ### Criação pela API da Vertra
@@ -85,10 +85,11 @@ O navegador temporário dura até cinco minutos, exige pelo menos 256 MiB dispon
 ## Verificação
 
 ```sh
+npm run setup:worker
 npm run test:multi
 npm test
 npm run typecheck
-npm audit --omit=dev
+npm audit --include=dev
 ```
 
 Os testes de integração usam Linux x64, Node.js 26, OpenSSL e Bubblewrap (`bwrap`) com namespaces de usuário habilitados. Bubblewrap é usado no laboratório local. Na Vertra, a separação depende das aplicações dedicadas. A suíte inicia dois Harness reais com volumes, processos e cookies distintos. Confere acesso cruzado, troca de chave, suspensão, fila, WebSockets simultâneos, recusa de volume incorreto e continuidade da conta B após sair da conta A. O navegador testa cadastro, painel administrativo e abertura do Harness via HTTPS.

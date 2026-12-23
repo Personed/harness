@@ -19,6 +19,8 @@ if (mode === 'portal') {
   app = await portal({ origin: parseOrigin(env.DSH_PUBLIC_URL), env, dir })
 } else if (mode === 'worker') {
   if (port === 3080) throw Error('A porta 3080 é reservada ao Harness local.')
+  const { prepareWorker } = await import('./multi/install.js')
+  await prepareWorker(port)
   const { worker } = await import('./multi/worker.js')
   app = await worker({ portalURL: parseOrigin(env.MULTI_PORTAL_URL), key: env.MULTI_WORKER_KEY, env, dir })
 } else throw new Error('MULTI_ROLE must be portal or worker')

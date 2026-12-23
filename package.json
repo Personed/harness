@@ -10,30 +10,16 @@
   "scripts": {
     "start": "node index.js",
     "test": "node --test --test-concurrency=1 test/*.test.js",
-    "postinstall": "patch-package --error-on-fail && node components/build.js && node login/install.js",
+    "postinstall": "node multi/postinstall.js",
     "test:multi": "node --test --test-concurrency=1 test/multi*.test.js",
     "pack:vertra": "node multi/pack.js",
     "test:login": "node --test --test-concurrency=1 test/login.test.js test/ui.test.js test/web.test.js",
     "test:memory": "node test/memory.js",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "setup:worker": "npm ci --include=dev"
   },
   "dependencies": {
-    "@deepseek-ai/dsh": "0.3.0-rc.4",
-    "@deepseek-ai/dsh-storage-domain": "0.3.0-rc.4",
-    "@radix-ui/react-select": "2.2.6",
-    "@sparticuz/chromium": "158.0.1",
-    "esbuild": "0.28.2",
-    "fflate": "0.8.4",
-    "httpxy": "0.5.6",
-    "lucide-react": "1.94.0",
-    "patch-package": "8.0.1",
-    "puppeteer-core": "26.3.0",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "tailwindcss": "4.2.1",
-    "tar": "8.1.12",
-    "ws": "8.23.4",
-    "zod": "4.6.6"
+    "fflate": "0.8.4"
   },
   "overrides": {
     "@modelcontextprotocol/core": "2.6.0",
@@ -50,6 +36,21 @@
     "esbuild@0.28.2": true
   },
   "devDependencies": {
+    "@deepseek-ai/dsh": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-storage-domain": "0.3.0-rc.4",
+    "@radix-ui/react-select": "2.2.6",
+    "@sparticuz/chromium": "158.0.1",
+    "esbuild": "0.28.2",
+    "httpxy": "0.5.6",
+    "lucide-react": "1.94.0",
+    "patch-package": "8.0.1",
+    "puppeteer-core": "26.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwindcss": "4.2.1",
+    "tar": "8.1.12",
+    "ws": "8.23.4",
+    "zod": "4.6.6",
     "@types/react": "19.3.2",
     "@types/react-dom": "19.3.0",
     "typescript": "6.0.3"
