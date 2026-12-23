@@ -3,9 +3,11 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { prepare } from './prepare.js'
 import { environment, landlock, root } from './system.js'
 
 export async function checkTools() {
+  prepare()
   const dir = await mkdtemp(join(tmpdir(),'harness-native-'))
   try {
     const volume = join(dir,'private')

@@ -5,6 +5,8 @@ import { dirname, join, resolve, sep } from 'node:path'
 import { grantArgs, launcherPath } from '@deepseek-ai/node-addon-system/landlock-run'
 
 export const root = resolve(import.meta.dirname, '../..')
+export const bin = join(root,'node_modules/.harness-bin')
+export const guard = join(bin,'guard')
 export const packageFiles = ['node_modules','package.json','vertra.patch.yml','login','dreaming','multi/native']
 const path = [...new Set([dirname(process.execPath), '/usr/local/bin','/usr/bin','/bin'])].join(':')
 export const system = [
@@ -35,5 +37,6 @@ export function landlock(volume, command) {
     if (root.startsWith(dir + sep) || data.startsWith(dir + sep) || root === dir || data === dir)
       throw Error('Unexpected system directory')
   }
-  return [launcherPath(), ...grantArgs({readOnly,readWrite:[...devices,volume]}), '--', ...command]
+  return [guard,'supervise',launcherPath(),...grantArgs({readOnly,readWrite:[...devices,volume]}),
+    '--',guard,'confine',...command]
 }
