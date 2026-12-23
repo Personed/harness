@@ -42,5 +42,9 @@ tools.pty = await new Promise(resolve=>{
   child.write('terminal\r')
   child.onExit(()=>{clearTimeout(timer);resolve(output.includes('ready-terminal') || 'no-output')})
 })
+try {
+  const {agentCheck}=await import('./agent.js')
+  Object.assign(tools,await agentCheck(process.cwd(),process.env))
+} catch { tools.agentBash=false }
 tools.chromium = await checkBrowser().catch(()=> 'unavailable')
 console.log(JSON.stringify(tools))

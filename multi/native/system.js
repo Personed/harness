@@ -22,14 +22,14 @@ export const system = [
 export const devices = ['/dev/null','/dev/zero','/dev/random','/dev/urandom','/dev/tty','/dev/ptmx']
   .filter(p => existsSync(p))
 
-export function environment(volume, origin) {
-  return { HOME:volume, TMPDIR:join(volume,'tmp'), DSH_HOME:join(volume,'dsh'),
+export function environment(volume, origin, temp=join(volume,'tmp')) {
+  return { HOME:volume, TMPDIR:temp, npm_config_cache:join(temp,'npm-cache'), DSH_HOME:join(volume,'dsh'),
     DSH_PUBLIC_URL:origin, PATH:join(volume,'.local/bin') + ':' + path, SHELL:'/bin/bash',
     npm_config_prefix:join(volume,'.local'), XDG_CACHE_HOME:join(volume,'.cache'),
     LANG:'C.UTF-8', NO_COLOR:'1', UV_THREADPOOL_SIZE:'2', MALLOC_ARENA_MAX:'2' }
 }
 
-export function landlock(volume, command) {
+export function landlock(volume, command, temp) {
   const readOnly = [...system, ...packageFiles.map(p=>join(root,p))]
   const data = resolve(volume,'../..')
   for (const p of system) {
@@ -37,6 +37,8 @@ export function landlock(volume, command) {
     if (root.startsWith(dir + sep) || data.startsWith(dir + sep) || root === dir || data === dir)
       throw Error('Unexpected system directory')
   }
-  return [guard,'supervise',launcherPath(),...grantArgs({readOnly,readWrite:[...devices,volume]}),
+  const readWrite=[...devices,volume]
+  if (temp) readWrite.push(temp)
+  return [guard,'supervise',launcherPath(),...grantArgs({readOnly,readWrite}),
     '--',guard,'confine',...command]
 }
