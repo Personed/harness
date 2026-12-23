@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="color-scheme" content="dark">
+<title>Harness · Portal</title>
+<link rel="stylesheet" href="/portal.css">
+<script defer src="/portal.js"></script>
+</head>
+<body>
+<header><div class="wrap nav"><a class="brand" href="/"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" fill="#a5efda" rx="9"/><path d="M9 8v16m14-16v16M9 16h14" stroke="#0e1c1b" stroke-width="4"/></svg>Harness</a>
+<nav id="account" hidden><button class="link" id="settings">Minha conta</button><button id="logout">Sair</button></nav></div></header>
+<main class="wrap">
+<div id="notice" role="status" hidden></div>
+<section id="loading"><p>Verificando acesso…</p></section>
+<section id="access" hidden>
+<div class="intro"><p class="eyebrow">DEEPSEEK HARNESS</p><h1>Seu espaço<br>de trabalho<span>.</span></h1>
+<p>Seus projetos, conversas e modelos em um ambiente individual.</p>
+<ul><li>Arquivos e histórico separados por conta</li><li>Conexões de modelos sob seu controle</li></ul></div>
+<div class="card auth">
+<div class="tabs"><button id="signin" aria-pressed="true">Entrar</button><button id="signup" aria-pressed="false">Criar conta</button></div>
+<form id="credentials">
+<h2 id="heading">Acesse sua conta</h2>
+<label>E-mail<input name="email" type="email" autocomplete="username" maxlength="254" required placeholder="voce@exemplo.com"></label>
+<label>Senha<input type="password" name="password" autocomplete="current-password" minlength="12" maxlength="200" required placeholder="Mínimo de 12 caracteres"></label>
+<label id="repeat" hidden>Confirme a senha<input name="repeat" type="password" autocomplete="new-password" maxlength="200"></label>
+<p id="terms" class="muted" hidden>Use uma senha exclusiva para o portal. A criação da conta não reserva um ambiente. A disponibilidade depende da capacidade do servidor.</p>
+<button id="submit" class="primary">Entrar</button>
+</form>
+<p id="closed" class="muted" hidden>Novos cadastros estão pausados.</p>
+</div></section>
+<section id="member" hidden>
+<p class="eyebrow">CONTA PESSOAL</p><h1>Meu ambiente</h1>
+<p class="email"></p>
+<div class="card workspace">
+<div class="row"><h2>DeepSeek Harness</h2><span class="badge" id="state"></span></div>
+<p id="message"></p>
+<div class="actions"><button class="primary" id="open">Abrir ambiente</button><button id="release">Encerrar ambiente</button></div>
+</div>
+<p class="muted" id="lease"></p>
+</section>
+<section id="admin" hidden>
+<p class="eyebrow">ADMINISTRAÇÃO</p><div class="row"><h1>Visão geral</h1><button id="registration"></button></div>
+<p class="email"></p><div id="stats"></div><p class="muted" id="capacity"></p>
+<div class="card people"><div class="row"><h2>Contas e ambientes</h2><input id="search" type="search" placeholder="Buscar por e-mail" aria-label="Buscar por e-mail"></div>
+<div id="members"></div></div>
+<details class="card"><summary>Atividade recente</summary><div id="events"></div></details>
+</section>
+<dialog id="password"><form id="password-form">
+<div class="row"><h2>Alterar senha</h2><button type="button" data-close>Fechar</button></div>
+<p class="muted">A alteração encerra as demais sessões e o ambiente atual.</p>
+<label>Senha atual<input name="current" type="password" autocomplete="current-password" minlength="12" maxlength="200" required></label>
+<label>Nova senha<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="200" required></label>
+<button class="primary">Salvar senha</button><p role="alert"></p>
+</form></dialog>
+<dialog id="decision"><form id="decision-form">
+<h2 id="action-title"></h2><p id="action-copy"></p>
+<label id="url-field" hidden>Domínio HTTPS do ambiente<input type="url" name="origin" placeholder="https://ambiente.exemplo.com"></label>
+<div class="actions"><button class="primary">Confirmar</button><button type="button" data-close>Cancelar</button></div><p role="alert"></p>
+</form></dialog>
+<dialog id="setup"><h2>Configurar aplicação</h2>
+<p>Use uma aplicação nova e exclusiva para a conta escolhida. Defina estas variáveis no painel privado. A chave aparece apenas uma vez.</p>
+<pre id="vars"></pre><button data-close>Concluir</button></dialog>
+</main>
+</body>
+</html>

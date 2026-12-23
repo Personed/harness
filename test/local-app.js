@@ -92,7 +92,7 @@ export async function localApp(t, { timeout = 30000, extraPatch = '', extraEnv =
   })
   symlinkSync(join(root,'dreaming'), join(dir,'dreaming'), 'dir')
   symlinkSync(join(root,'node_modules'), join(dir, 'node_modules'), 'dir')
-  for (const path of ['index.js', 'proxy.js', 'package.json']) copyFileSync(join(root, path), join(dir, path))
+  for (const path of ['standalone.js', 'proxy.js', 'package.json']) copyFileSync(join(root, path), join(dir, path))
   writeFileSync(join(dir, 'test-worker.js'), 'import { serve } from "' + moduleUrl('browser') + '"\nserve("' + issuer + '")\n')
   writeFileSync(join(dir, 'test-host.js'), [
     'import { install, inject } from "' + moduleUrl('host') + '"',
@@ -108,7 +108,7 @@ export async function localApp(t, { timeout = 30000, extraPatch = '', extraEnv =
       '- id: llm-deepseek-account', '  config:', '    baseURL: ' + issuer, '',
     ].join('\n') + extraPatch)
   async function start() {
-    child = spawn(process.execPath, [join(dir, 'index.js')], { cwd: dir, env: {
+    child = spawn(process.execPath, [join(dir, 'standalone.js')], { cwd: dir, env: {
       ...extraEnv, HOME: dir, TMPDIR: dir, PORT: String(port), DSH_PUBLIC_URL: origin, PATH: process.env.PATH,
     } })
     exit = once(child, 'exit')

@@ -67,7 +67,7 @@ function upgrade(port, headers) {
 }
 
 async function runHarness(cwd, port, check) {
-  const child = spawn(process.execPath, [join(import.meta.dirname, '..', 'index.js')], {
+  const child = spawn(process.execPath, [join(import.meta.dirname, '..', 'standalone.js')], {
     cwd, env: { PATH: process.env.PATH, HOME: cwd, DSH_PUBLIC_URL: origin, PORT: String(port) },
   })
   const exit = once(child, 'exit')

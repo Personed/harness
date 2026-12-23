@@ -250,12 +250,17 @@ test('installed provider picker offers SubQ and NVIDIA NIM and saves a Savant ro
   assert.ok(options.includes('openai') && options.includes('anthropic'))
   assert.equal(options.filter(label => label === 'SubQ').length, 1)
   assert.equal(options.filter(label => label === 'NVIDIA NIM').length, 1)
-  await click('NVIDIA NIM')
+  // Radix can still be positioning the scrollable popup when the options mount.
+  await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'option')
+  await page.keyboard.type('nvidia')
+  await page.waitForFunction(() => document.activeElement?.textContent === 'NVIDIA NIM')
+  await page.locator('[role=option][data-highlighted]').click()
   await page.waitForSelector('input[placeholder*="NVIDIA_API_KEY"]')
   await page.setViewport({ width: 390, height: 810 })
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }])
   await page.click(picker)
   await page.waitForSelector('[role="listbox"]', { visible: true })
+  await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'option')
   await page.keyboard.type('subq')
   await page.waitForFunction(() => document.activeElement.textContent === 'SubQ')
   const fits = await page.$eval('[role="listbox"]', el => {
@@ -328,8 +333,12 @@ test('Dreaming is opt-in, reviews real messages and recalls only the accepted re
     await handle.asElement().click()
   }
   async function send(text) {
+    // The model picker restores focus when its exit animation completes.
+    await page.waitForFunction(() => ![...document.querySelectorAll('[role=menu],[role=listbox],[role=dialog]')]
+      .some(el => el.offsetWidth && el.offsetHeight))
     await page.click('[data-composer-input=true]')
-    await page.keyboard.type(text)
+    await page.keyboard.sendCharacter(text)
+    await page.waitForFunction(text => document.querySelector('[data-composer-input=true]')?.textContent.includes(text), {}, text)
     await page.keyboard.press('Enter')
   }
   function panelHas(text) {
