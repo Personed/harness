@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import puppeteer from 'puppeteer-core'
 import { browserRoot } from '../login/paths.js'
-import { digest, secret } from '../multi/common.js'
-import { fixture, admin, people, site, names, edge } from './multi-fixture.js'
+import { fixture, admin, people, site, edge } from './multi-fixture.js'
 
 async function portalBrowser(t,f) {
   const flags=await edge(t,f.hosts,f.dir)
@@ -15,84 +15,152 @@ async function portalBrowser(t,f) {
   return browser
 }
 
-test('one click on Abrir ambiente waits for a prepared worker and enters without approval', {timeout:45000},async t=>{
-  const key=secret()
-  const f=await fixture(t,{env:{MULTI_POOL:names[0]+'|'+digest(key)}})
+function observe(page) {
+  const errors = []
+  page.on('pageerror', err => errors.push(err.message.slice(0, 450)))
+  page.on('console', message => {
+    if (message.type() === 'error') errors.push(message.text().slice(0, 450))
+  })
+  page.on('dialog', dialog => dialog.accept())
+  page.on('response', response => {
+    if (response.status() >= 400) errors.push(response.status() + ' ' + response.url().split('?')[0])
+  })
+  return errors
+}
+async function click(page, text) {
+  const handle = await page.waitForFunction(text => [...document.querySelectorAll('button,[role=menuitem],[role=option]')]
+    .find(el => el.innerText.trim() === text && el.offsetWidth && !el.disabled), {timeout:6000}, text)
+  await handle.asElement().click()
+}
+async function enter(page, user, register = false) {
+  await page.goto(site)
+  await page.waitForSelector('#credentials', {visible:true})
+  assert.equal(await page.$('#member, #open, #state'), null)
+  if (register) {
+    await page.click('#signup')
+    await page.type('#credentials [name=repeat]', user.password)
+  }
+  await page.type('#credentials [name=email]', user.email)
+  await page.type('#credentials [name=password]', user.password)
+  await Promise.all([page.waitForNavigation(), page.click('#submit')])
+  assert.equal(page.url(), site + '/')
+  assert.equal(await page.title(), 'DeepSeek Harness')
+  assert.equal(await page.$('#member, #loading, #token-form, #access'), null)
+}
+async function loaded(page, errors) {
+  try {
+    await page.waitForSelector('[aria-label="Account menu"]', {visible:true, timeout:18000})
+    await page.waitForFunction(() => document.body.innerText.includes('New Session') &&
+      document.body.innerText.includes('Default workspace'), {timeout:6000})
+    assert.equal(await page.$('[role="dialog"]'),null)
+    assert.doesNotMatch(await page.evaluate(()=>document.body.innerText), /Preview Notice|Add API Key|Meu ambiente/)
+  } catch (err) {
+    console.log(errors.slice(0,5), (await page.evaluate(()=>document.body.innerText)).slice(0,300))
+    throw err
+  }
+}
+test('an existing account with a disconnected environment signs straight into real DSH and can return', {timeout:65000},async t=>{
+  const f=await fixture(t, {env:{ MULTI_PROVISION:'auto', MULTI_POOL:'retired' }})
+  const member=await f.api('register',people[0])
+  const uid=(await f.api('state',null,member.cookie)).json.me.id
+  const db=new DatabaseSync(join(f.dir,'account-data','portal.sqlite'))
+  try {
+    db.exec('ALTER TABLE users ADD COLUMN requested INTEGER; CREATE TABLE workers (uid TEXT,state TEXT,origin TEXT,seen INTEGER)')
+    db.prepare("INSERT INTO workers VALUES (?,'offline','https://retired.invalid',0)").run(uid)
+    db.prepare('UPDATE users SET requested=1 WHERE id=?').run(uid)
+  } finally { db.close() }
+  await f.restart()
   const browser=await portalBrowser(t,f)
   const [page]=await browser.pages()
-  await f.api('register',people[0])
-  await page.goto(site)
+  const errors=observe(page)
+  const calls=[]
+  page.on('request',req=>{if (req.url().startsWith('https://')) calls.push(req.url())})
+  await enter(page, people[0])
+  await loaded(page,errors)
+  await page.click('[aria-label="Account menu"]')
+  await click(page,'Harness account')
+  await page.waitForSelector('#profile',{visible:true,timeout:6500})
+  assert.equal(page.url(),site+'/account')
+  await page.click('#profile a')
+  await loaded(page,errors)
+  assert.doesNotMatch(await page.evaluate(()=>document.body.innerText),/Preview Notice|Meu ambiente/)
+  assert.ok(calls.every(url=>url.startsWith(site+'/') && !url.includes('/api/open')))
+  assert.deepEqual(errors,[])
+  await page.goto(site+'/account')
+  await page.waitForSelector('#logout',{visible:true})
+  await page.click('#logout')
   await page.waitForSelector('#credentials',{visible:true})
-  await page.click('#signup')
-  assert.match(await page.$eval('#terms',el=>el.textContent),/liberação é automática/)
-  await page.click('#signin')
-  await page.type('#credentials [name=email]',people[0].email)
-  await page.type('#credentials [name=password]',people[0].password)
-  await page.click('#submit')
-  await page.waitForSelector('#open',{visible:true,timeout:8000})
-  assert.equal(await page.$eval('#open',el=>el.textContent),'Abrir ambiente')
-  await page.click('#open')
-  await page.waitForFunction(()=>document.querySelector('#state').textContent==='Aguardando conexão',{timeout:5000})
-  await f.launch(0,key)
-  await page.waitForFunction(()=>location.pathname==='/_space/',{timeout:30000})
-  assert.equal(page.url(),names[0]+'/_space/')
-  assert.ok(await page.$('a[href="/"]'))
+  assert.equal(await page.$('#member'),null)
 })
-
-test('HTTPS public signup, admin console, tokenless handoff and real Harness UI', {timeout:90000},async t=>{
-  const f=await fixture(t)
+test('public sign-up and admin login both open the Harness at the same address', {timeout:55000},async t=>{
+  const requests=[]
+  const transport=async (url, options)=>{
+    const raw=await new Response(options.body).json()
+    requests.push({ url, model:raw.model, auth:options.headers.get('authorization'),
+      cookie:options.headers.get('cookie'), redirect:options.redirect })
+    const frame=(delta,finish_reason=null)=>'data: '+JSON.stringify({
+      id:'test',object:'chat.completion.chunk',created:1700000000,model:raw.model,
+      choices:[{index:0,delta,finish_reason}],usage:{prompt_tokens:50,completion_tokens:8,total_tokens:58},
+    })+'\n\n'
+    return new Response(frame({role:'assistant',content:'Teste local concluído.'})+
+      frame({},'stop')+'data: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+  }
+  const f=await fixture(t, {transport})
   const browser=await portalBrowser(t,f)
   const [page]=await browser.pages()
+  const errors=observe(page)
+  await enter(page,people[0],true)
+  await loaded(page,errors)
+  await page.click('[aria-label="Account menu"]')
+  await click(page,'Settings')
+  await click(page,'Models')
+  await click(page,'Add model provider')
+  const picker = '[role="combobox"][aria-label="Provider"]'
+  await page.click(picker)
+  await page.waitForSelector('[role="listbox"]')
+  const options = await page.$$eval('[role="option"]', items => items.map(item => item.textContent))
+  for (const name of ['SubQ','NVIDIA NIM','openai','anthropic'])
+    assert.equal(options.filter(label => label === name).length, 1)
+  await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'option')
+  await page.keyboard.type('subq')
+  await page.waitForFunction(() => document.activeElement.textContent === 'SubQ')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('input[placeholder*="SUBQ_API_KEY"]')
+  await page.type('input[placeholder*="SUBQ_API_KEY"]','mock-subq-test-only')
+  const panel = await page.waitForSelector('[role="tabpanel"]:not([hidden])')
+  const apply = await panel.waitForSelector('::-p-aria(Apply[role="button"])')
+  const persisted=page.waitForResponse(r=>r.url()===site+'/api/workspace' && r.request().method()==='POST' && r.ok())
+  await apply.press('Enter')
+  await page.waitForSelector('[aria-label="Edit SubQ (subq)"]',{timeout:6000})
+  await persisted
+  await page.waitForFunction(()=>!document.documentElement.dataset.saving)
   await page.goto(site)
-  await page.waitForSelector('#signup',{visible:true})
-  await page.setViewport({width:390,height:820})
-  await page.click('#signup')
-  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
-  await page.type('#credentials [name=email]',people[0].email)
-  await page.type('#credentials [name=password]',people[0].password)
-  await page.type('#credentials [name=repeat]',people[0].password)
-  await page.click('#submit')
-  await page.waitForSelector('#member:not([hidden])',{timeout:8000})
-  assert.equal(await page.$eval('#admin',el=>el.hidden),true)
-  await page.click('#open')
-  await page.waitForFunction(()=>document.querySelector('#state').textContent==='Aguardando aprovação', {timeout:6000})
+  await loaded(page,errors)
+  await page.click('[aria-label="Account menu"]')
+  await click(page,'Settings')
+  await click(page,'Models')
+  await page.waitForSelector('[aria-label="Edit SubQ (subq)"]',{timeout:6000})
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('[role="dialog"]', { hidden:true, timeout:5000 })
+  await click(page,'Select model')
+  await click(page,'SubQ Savant')
+  await page.waitForFunction(() => ![...document.querySelectorAll('[role=menu],[role=listbox],[role=dialog]')]
+    .some(el => el.offsetWidth && el.offsetHeight))
+  await page.click('[data-composer-input=true]')
+  await page.keyboard.sendCharacter('Teste sem chamada externa')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(()=>document.body.innerText.includes('Teste local concluído.'),{timeout:12000})
+  assert.deepEqual(requests[0], { url:'https://api.subq.ai/v1/chat/completions',
+    model:'subq-savant-latest', auth:'Bearer mock-subq-test-only', cookie:null, redirect:'error' })
   const manager=await browser.createBrowserContext()
   const adminPage=await manager.newPage()
-  await adminPage.goto(site)
-  await adminPage.waitForSelector('#credentials',{visible:true})
-  await adminPage.type('#credentials [name=email]',admin.email)
-  await adminPage.type('#credentials [name=password]',admin.password)
-  await adminPage.click('#submit')
-  await adminPage.waitForSelector('#members article',{timeout:9000})
-  assert.ok(await adminPage.$eval('#members',el=>el.innerText.includes('member0@example.test')))
-  await adminPage.setViewport({width:390,height:820})
-  assert.ok(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
-  await adminPage.click('::-p-aria(Vincular aplicação[role="button"])')
-  await adminPage.waitForSelector('#decision[open]')
-  await adminPage.type('#decision input[name=origin]',names[0])
-  await adminPage.click('#decision-form button.primary')
-  await adminPage.waitForSelector('#setup[open]')
-  const vars=await adminPage.$eval('#vars',el=>Object.fromEntries(el.textContent.split('\n').map(pair=>pair.split('='))))
-  assert.equal(vars.MULTI_PORTAL_URL,site)
-  assert.equal(vars.MULTI_ROLE,'worker')
-  await adminPage.click('#setup [data-close]')
-  await adminPage.waitForFunction(()=>!document.querySelector('#vars').textContent)
-  await f.launch(0,vars.MULTI_WORKER_KEY)
-  await adminPage.click('#registration')
-  await adminPage.waitForFunction(()=>document.querySelector('#registration').innerText==='Abrir cadastros',{timeout:4000})
-  await page.reload()
-  await page.setViewport({width:1200,height:850})
-  await page.waitForSelector('#open',{visible:true,timeout:6000})
-  await page.click('#open')
-  await page.waitForSelector('a[href="/"]',{visible:true,timeout:12000})
-  await page.waitForFunction(()=>location.pathname==='/_space/',{timeout:12000})
-  assert.equal(page.url(),names[0]+'/_space/')
-  await page.click('a[href="/"]')
-  await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.innerText.trim()==='Continue'),{timeout:22000})
-  assert.equal(await page.$('#token-form'),null)
-  assert.equal(page.url(),names[0]+'/')
-  const cookies=await browser.cookies()
-  assert.ok(!cookies.some(c=>c.name.startsWith('dsh-auth')))
-  assert.equal(cookies.find(c=>c.name==='__Host-harness-account')?.domain,new URL(site).host)
-  assert.equal(cookies.find(c=>c.name==='__Host-harness-environment')?.domain,new URL(names[0]).host)
+  const adminErrors=observe(adminPage)
+  await enter(adminPage,admin)
+  await loaded(adminPage,adminErrors)
+  await adminPage.goto(site+'/account')
+  await adminPage.waitForSelector('#admin',{visible:true})
+  assert.doesNotMatch(await adminPage.evaluate(()=>document.body.innerText), /Teste local concluído|mock-subq-test-only/)
+  assert.match(await adminPage.$eval('#members',el=>el.innerText),/member0@example.test/)
+  assert.doesNotMatch(await adminPage.evaluate(()=>document.body.innerText),/Liberar|Criar na Vertra|Vincular/)
+  assert.deepEqual(errors.concat(adminErrors),[])
 })

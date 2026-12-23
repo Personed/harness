@@ -41,21 +41,15 @@ export async function accounts(dir, env) {
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, password TEXT NOT NULL,
       role TEXT NOT NULL CHECK(role IN ('admin','member')), disabled INTEGER NOT NULL DEFAULT 0,
-      created INTEGER NOT NULL, last_login INTEGER, requested INTEGER
+      created INTEGER NOT NULL, last_login INTEGER
     ) STRICT;
     CREATE TABLE IF NOT EXISTS sessions (
       hash TEXT PRIMARY KEY, uid TEXT NOT NULL REFERENCES users(id), expires INTEGER NOT NULL
     ) STRICT;
     CREATE INDEX IF NOT EXISTS by_user ON sessions(uid);
-    CREATE TABLE IF NOT EXISTS workers (
-      id TEXT PRIMARY KEY, uid TEXT NOT NULL UNIQUE REFERENCES users(id),
-      origin TEXT UNIQUE, keyhash TEXT UNIQUE NOT NULL, app TEXT UNIQUE,
-      state TEXT NOT NULL, seen INTEGER, rss INTEGER, ram INTEGER NOT NULL, error TEXT
-    ) STRICT;
-    CREATE TRIGGER IF NOT EXISTS pinned BEFORE UPDATE OF uid ON workers
-    BEGIN SELECT RAISE(ABORT, 'permanent assignment'); END;
-    CREATE TABLE IF NOT EXISTS retired (
-      origin TEXT PRIMARY KEY, uid TEXT NOT NULL REFERENCES users(id), retired_at INTEGER NOT NULL
+    CREATE TABLE IF NOT EXISTS workspaces (
+      uid TEXT PRIMARY KEY REFERENCES users(id), version INTEGER NOT NULL,
+      image BLOB NOT NULL
     ) STRICT;
     CREATE TABLE IF NOT EXISTS events (
       seq INTEGER PRIMARY KEY, at INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT
@@ -71,8 +65,7 @@ export async function accounts(dir, env) {
     run('DELETE FROM events WHERE seq <= (SELECT max(seq) FROM events) - 1000')
   }
   const regs = () => !!get('SELECT signup FROM settings').signup
-  const user = id => get('SELECT id,email,role,disabled,created,last_login,requested FROM users WHERE id=?', id)
-  const worker = id => get('SELECT * FROM workers WHERE uid=?', id)
+  const user = id => get('SELECT id,email,role,disabled,created,last_login FROM users WHERE id=?', id)
   if (!get("SELECT 1 FROM users WHERE role='admin'")) {
     if (!env.MULTI_ADMIN_EMAIL || !env.MULTI_ADMIN_PASSWORD) {
       db.close()
@@ -140,7 +133,7 @@ export async function accounts(dir, env) {
       return start(me.id)
     })
   }
-  return { get, all, run, audit, regs, user, worker, session, authenticate, changePassword, revoke,
+  return { get, all, run, audit, regs, user, session, authenticate, changePassword, revoke,
     async close() { await tail; db.close() } }
 }
 

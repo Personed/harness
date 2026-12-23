@@ -7,7 +7,7 @@ import { compile } from 'tailwindcss'
 
 const ui = fileURLToPath(new URL('./ui/', import.meta.url))
 const id = '@deepseek-ai/dsh-client-ui-settings-models'
-const dir = dirname(fileURLToPath(import.meta.resolve(id + '/package.json')))
+const dir = process.argv[2] || dirname(fileURLToPath(import.meta.resolve(id + '/package.json')))
 const layout = await compile(await readFile(join(ui, 'layout.css'), 'utf8'))
 await writeFile(join(ui, 'layout.module.css'), layout.build([]))
 const result = await build({

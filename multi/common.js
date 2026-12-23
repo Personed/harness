@@ -41,10 +41,10 @@ export function secure(req, origin) {
       (req.method !== 'GET' && req.headers.origin !== origin)) fail(403)
   if (req.headers['sec-fetch-site'] && !['none', 'same-origin'].includes(req.headers['sec-fetch-site'])) fail(403)
 }
-export async function body(req, form = false) {
+export async function body(req) {
   if (req.method !== 'POST') fail(405)
   const type = req.headers['content-type']?.split(';')[0].trim()
-  if (type !== (form ? 'application/x-www-form-urlencoded' : 'application/json')) fail(415)
+  if (type !== 'application/json') fail(415)
   const buffer = []
   let length = 0
   for await (const part of req) {
@@ -52,7 +52,6 @@ export async function body(req, form = false) {
     buffer.push(part)
   }
   const value = Buffer.concat(buffer).toString('utf8')
-  if (form) return new URLSearchParams(value)
   try {
     const fields = JSON.parse(value)
     if (fields && typeof fields === 'object' && !Array.isArray(fields)) return fields
