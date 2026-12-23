@@ -28,7 +28,7 @@ const child = spawn(process.execPath, [
   '--public-url', config.origin, '--trusted-host', config.host,
 ], {
   cwd: workspace,
-  env: { ...process.env, DSH_HOME: home, NO_COLOR: '1' },
+  env: { ...process.env, DSH_HOME: home, HARNESS_GIT_ROOT: join(workspace, 'github'), NO_COLOR: '1' },
   stdio: ['ignore', 'pipe', 'pipe'],
 })
 
