@@ -7,9 +7,9 @@ import { route, platform } from '../login/paths.js'
 import { runSession, validStart } from '../login/session.js'
 import { headroomMiB } from '../login/memory.js'
 
-function open(app, ticket, cookie = app.cookie, from = origin) {
-  const ws = new WebSocket('ws://127.0.0.1:' + app.port + route + '/session', ['vertra.v1', ticket], {
-    headers: { host, cookie, ...(from ? {origin: from} : {}) }, handshakeTimeout: 5000,
+function open(app, ticket, cookie = app.cookie, from = origin, protocols = []) {
+  const ws = new WebSocket('ws://127.0.0.1:' + app.port + route + '/session', protocols, {
+    headers: { host, cookie: [cookie, ticket].filter(Boolean).join('; '), ...(from ? {origin: from} : {}) }, handshakeTimeout: 5000,
   })
   const statuses = []
   let frames = 0
@@ -92,15 +92,23 @@ test('explicit cancellation and expiry discard the profile and allow a fresh log
 test('private browser, admission, cancellation and a real DSH exchange against a local provider', { timeout: 80000 }, async t => {
   const app = await localApp(t)
   const ticket = await app.ticket()
+  const concurrent = await app.ticket()
   for (const [cookie, from] of [['', origin],[app.cookie,'https://other.example'],[app.cookie,null],[await app.login(),origin]]) {
     assert.ok([401,403].includes(await open(app, ticket, cookie, from).response))
   }
-  assert.equal(await open(app, 'a'.repeat(43)).response, 403)
+  assert.equal(await open(app, '').response, 403)
+  assert.equal(await open(app, '__Secure-vertra-viewer=' + 'a'.repeat(43)).response, 403)
+  assert.equal(await open(app, ticket + '; ' + ticket).response, 403)
+  assert.equal(await open(app, ticket, app.cookie + '; ' + app.cookie).response, 403)
+  assert.equal(await open(app, ticket, app.cookie, origin, ['vertra.v1', 'legacy']).response, 400)
   const first = open(app, ticket)
   assert.equal(await first.response, 101)
   await first.waitFrame()
   assert.equal(await open(app, ticket).response, 403)
-  assert.equal(await open(app, await app.ticket()).response, 409)
+  assert.equal(await open(app, concurrent).response, 409)
+  const busy = await app.send(route + '/session', app.cookie, 'POST')
+  assert.equal(busy.status, 409)
+  assert.ok(!busy.headers['set-cookie'])
   first.ws.close()
   await until(() => app.counts.cancel === 1 && !app.profiles().length)
   assert.equal(app.counts.exchange, 0)
@@ -131,4 +139,32 @@ test('private browser, admission, cancellation and a real DSH exchange against a
   assert.equal(app.counts.exchange, 1)
   assert.ok(!app.output.includes(app.token))
   assert.doesNotMatch(app.output, /test=auth-only|mock-grant-local|unused-test|code_verifier/)
+})
+
+test('viewer ticket requires an explicit owner POST and stays out of the page and logs', async t => {
+  const app = await localApp(t)
+  const page = await app.send(route, app.cookie)
+  assert.equal(page.status, 200)
+  assert.doesNotMatch(page.body, /data-ticket|__Secure-vertra-viewer/)
+  const path = route + '/session'
+  for (const [cookie, method, from] of [
+    ['', 'POST', origin], [app.cookie, 'GET', origin], [app.cookie, 'POST', null],
+    [app.cookie, 'POST', 'https://other.example'],
+  ]) {
+    const res = await app.send(path, cookie, method, from)
+    assert.ok([401, 403].includes(res.status))
+    assert.ok(!res.headers['set-cookie'])
+  }
+  const res = await app.send(path, 'edge=initial; ' + app.cookie, 'POST')
+  assert.equal(res.status, 204)
+  assert.equal(res.body, '')
+  assert.match(res.headers['cache-control'], /no-store/)
+  const issued = res.headers['set-cookie'][0]
+  const [ticket, ...flags] = issued.split('; ')
+  assert.ok(/^__Secure-vertra-viewer=[\w-]{43}$/.test(ticket))
+  for (const flag of ['Secure', 'HttpOnly', 'SameSite=Strict', 'Path=' + path, 'Max-Age=120']) {
+    assert.ok(flags.includes(flag), flag)
+  }
+  assert.ok(!app.output.includes(ticket.split('=')[1]))
+  assert.equal(app.counts.init, 0)
 })

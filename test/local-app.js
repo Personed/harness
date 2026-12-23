@@ -118,9 +118,11 @@ export async function localApp(t, { timeout = 30000 } = {}) {
     ])
   }
   await start()
-  function get(path, cookie) {
+  function send(path, cookie, method = 'GET', from = origin) {
     return new Promise((resolve, reject) => {
-      request({ hostname: '127.0.0.1', port, path, agent: false, headers: { host, ...(cookie ? { cookie } : {}) } },
+      request({ hostname: '127.0.0.1', port, path, method, agent: false, headers: {
+        host, ...(cookie ? { cookie } : {}), ...(method === 'POST' && from ? { origin: from } : {}),
+      } },
         async res => {
           let body = ''
           for await (const data of res) body += data
@@ -129,16 +131,16 @@ export async function localApp(t, { timeout = 30000 } = {}) {
     })
   }
   const token = readFileSync(join(dir, 'data/login.txt'), 'utf8').trim()
-  async function login() { return (await get('/?token=' + token)).headers['set-cookie'][0].split(';')[0] }
+  async function login() { return (await send('/?token=' + token)).headers['set-cookie'][0].split(';')[0] }
   const cookie = await login()
-  return { port, dir, counts, issuer, token, cookie, login, start, stop, get,
+  return { port, dir, counts, issuer, token, cookie, login, start, stop, send,
     setMode(value) { mode = value },
     get output() { return output },
     get pid() { return child.pid },
     async ticket(owner = cookie) {
-      const res = await get(route, owner)
-      const ticket = /data-ticket="([\w-]{43})"/.exec(res.body)?.[1]
-      if (!ticket) throw Error('Viewer HTTP ' + res.status)
+      const res = await send(route + '/session', owner, 'POST')
+      const ticket = res.headers['set-cookie']?.[0]?.split(';')[0]
+      if (res.status !== 204 || !ticket) throw Error('Viewer HTTP ' + res.status)
       return ticket
     },
     profiles: () => readdirSync(dir).filter(f => f.startsWith('vertra-view-')),

@@ -30,9 +30,15 @@ O workspace padrão é criado em `data/workspace/deepseek-harness/default-worksp
 
 **Use apenas em uma instalação privada e confiável.** A página oficial roda no servidor. A tela e os eventos de teclado e mouse passam pela aplicação via WebSocket protegido por TLS. Quem controla o contêiner ou pode executar comandos nele pode ter acesso a dados sensíveis. Evite compartilhar o acesso, registrar o tráfego ou executar plugins e projetos não confiáveis durante o login.
 
-O botão usa o OAuth do Harness com PKCE, validação de estado e retorno em `http://127.0.0.1:3080/oauth/callback` dentro do contêiner. Não publique a porta 3080. A extensão exige uma sessão de proprietário, verifica a origem e usa um identificador de uso único. Se você esperar mais de dois minutos antes de abrir o navegador, recarregue a página.
+O botão usa o OAuth do Harness com PKCE, validação de estado e retorno em `http://127.0.0.1:3080/oauth/callback` dentro do contêiner. Não publique a porta 3080. Ao clicar em **Abrir navegador temporário** ou **Tentar novamente**, o Harness verifica a origem e a sessão de proprietário. Só então ele emite uma autorização de uso único para abrir o WebSocket. O navegador a envia automaticamente em um cookie seguro com validade de dois minutos.
 
 O Chromium é iniciado sob demanda, com perfil temporário privado e uma única aba de 960 × 680. Ao concluir, cancelar, desconectar ou atingir cinco minutos (ou o prazo menor do provedor), a aplicação fecha o navegador e remove o perfil. O worker e o Chromium ficam fora do processo do Harness. Não há porta pública de depuração.
+
+### Se o navegador temporário não abrir
+
+- Se houver **outra tentativa em andamento**, encerre a sessão na outra aba ou aguarde até cinco minutos. Clique em **Tentar novamente** na aba que deseja usar.
+- Se o **Harness não confirmou o acesso**, clique em **Voltar ao Harness** e entre de novo. Só use o token de **Arquivos → data → login.txt** se a tela de acesso pedir.
+- Se o **WebSocket não abriu**, tente novamente. Se o erro persistir, confira se a rede e o proxy permitem WebSocket seguro em `/_vertra/deepseek/session` no mesmo domínio HTTPS. Para relatar o problema, informe apenas o código de status da conexão em **F12 → Rede → WS → session**. Mantenha cookies, cabeçalhos e tokens em sigilo.
 
 ### Limites do contêiner
 

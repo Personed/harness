@@ -9,6 +9,9 @@ import { launchViewer } from './viewer.js'
 export const inject = ['webServer', 'deepseekAccount']
 const html = readFileSync(new URL('viewer.html', import.meta.url), 'utf8')
 const client = readFileSync(new URL('client.js', import.meta.url), 'utf8')
+const sessionPath = route + '/session'
+const ticketName = '__Secure-vertra-viewer'
+const ticketSeconds = 120
 const statusText = { 400: 'Bad Request', 403: 'Forbidden', 409: 'Conflict' }
 
 function reject(socket, code) {
@@ -21,14 +24,20 @@ function binding(req, peer, origin) {
   if (peer?.principal.kind !== 'owner' || peer.signal.aborted || !h.cookie ||
       'https://' + h.host !== origin || (h.origin && h.origin !== origin) ||
       (h['sec-fetch-site'] && !['none','same-origin'].includes(h['sec-fetch-site']))) return
-  return createHash('sha256').update(h.cookie).digest('hex')
+  // DSH has already authenticated this request. Bind the ticket to its token or paired
+  // login, independent of cookie order and cookies added by the hosting proxy.
+  const sessions = h.cookie.split(';').map(part => part.trim())
+    .filter(part => /^dsh-(?:auth|remote)-[A-Za-z0-9_-]{43}=/.test(part)).sort()
+  const names = new Set(sessions.map(item => item.slice(0, item.indexOf('='))))
+  if (!sessions.length || names.size !== sessions.length) return
+  return createHash('sha256').update(sessions.join(';')).digest('hex')
 }
 
 export function install(ctx, { origin, issuer, launch, timeout = limitMs }) {
   const { webServer: web, deepseekAccount: account } = ctx
   const tickets = new Map()
   const wss = new WebSocketServer({
-    noServer: true, perMessageDeflate: false, maxPayload: 2048, handleProtocols: () => 'vertra.v1',
+    noServer: true, perMessageDeflate: false, maxPayload: 2048,
   })
   let active
   const releasePage = web.register({
@@ -42,29 +51,47 @@ export function install(ctx, { origin, issuer, launch, timeout = limitMs }) {
       const owner = binding(req, peer, origin)
       if (!owner || req.url !== route || req.method !== 'GET') return res.writeHead(403).end()
       const nonce = randomBytes(24).toString('base64url')
-      const ticket = randomBytes(32).toString('base64url')
-      while (tickets.size >= 12) tickets.delete(tickets.keys().next().value)
-      tickets.set(ticket, { owner, until: Date.now() + 120_000 })
       res.setHeader('Content-Security-Policy', [
         "default-src 'none'", "frame-ancestors 'none'", "form-action 'none'", "base-uri 'none'",
         "script-src 'nonce-" + nonce + "'", "style-src 'nonce-" + nonce + "'",
-        "img-src blob:", "connect-src wss://" + req.headers.host,
+        "img-src blob:", "connect-src 'self' wss://" + req.headers.host,
       ].join('; '))
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-      res.end(html.replaceAll('%NONCE%', nonce).replace('%TICKET%', ticket).replace('%SCRIPT%', () => client))
+      res.end(html.replaceAll('%NONCE%', nonce).replace('%SCRIPT%', () => client))
     },
   })
 
+  // Issue the one-use ticket on an explicit click. The browser presents it on
+  // the upgrade without putting credentials in URLs, HTML or subprotocols.
+  const releaseTicket = web.register({
+    kind: 'exact', path: sessionPath, auth: 'required',
+    handler(req, res, peer) {
+      res.setHeader('Cache-Control', 'private, no-store')
+      const owner = binding(req, peer, origin)
+      if (!owner || req.method !== 'POST' || req.url !== sessionPath ||
+          req.headers.origin !== origin) return res.writeHead(403).end()
+      if (active) return res.writeHead(409).end()
+      const ticket = randomBytes(32).toString('base64url')
+      while (tickets.size >= 12) tickets.delete(tickets.keys().next().value)
+      tickets.set(ticket, { owner, until: Date.now() + ticketSeconds * 1000 })
+      res.setHeader('Set-Cookie', ticketName + '=' + ticket + '; Path=' + sessionPath +
+        '; Max-Age=' + ticketSeconds + '; Secure; HttpOnly; SameSite=Strict')
+      res.writeHead(204).end()
+    },
+  })
   const releaseStream = web.registerUpgrade({
-    path: route + '/session', auth: 'required',
+    path: sessionPath, auth: 'required',
     handler(req, socket, head, peer) {
       const owner = binding(req, peer, origin)
-      if (!owner || req.headers.origin !== origin || req.url !== route + '/session') return reject(socket, 403)
-      // Send a one-use ticket in the opening handshake, never in a URL or access log.
-      const match = /^vertra\.v1,\s*([a-zA-Z0-9_-]{43})$/.exec(req.headers['sec-websocket-protocol'] ?? '')
-      const ticket = match && tickets.get(match[1])
+      if (!owner || req.headers.origin !== origin || req.url !== sessionPath) return reject(socket, 403)
+      if (req.headers['sec-websocket-protocol']) return reject(socket, 400)
+      const cookies = req.headers.cookie.split(';').map(part => part.trim())
+        .filter(part => part.startsWith(ticketName + '='))
+      if (cookies.length !== 1) return reject(socket, 403)
+      const key = cookies[0].slice(ticketName.length + 1)
+      const ticket = tickets.get(key)
       if (!ticket || ticket.owner !== owner || ticket.until < Date.now()) return reject(socket, 403)
-      tickets.delete(match[1])
+      tickets.delete(key)
       if (active) return reject(socket, 409)
       wss.handleUpgrade(req, socket, head, ws => {
         const controller = new AbortController()
@@ -79,6 +106,7 @@ export function install(ctx, { origin, issuer, launch, timeout = limitMs }) {
 
   ctx.on('dispose', async () => {
     releasePage()
+    releaseTicket()
     releaseStream()
     tickets.clear()
     active?.controller.abort()
