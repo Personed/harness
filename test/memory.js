@@ -34,8 +34,8 @@ try {
   const idle = pss(app.pid)
   let peak = idle
   timer = setInterval(() => { peak = Math.max(peak, pss(app.pid)) }, 100)
-  ws = new WebSocket('ws://127.0.0.1:' + app.port + route + '/session', ['vertra.v1', await app.ticket()],
-    { headers: { origin, host, cookie:app.cookie } })
+  ws = new WebSocket('ws://127.0.0.1:' + app.port + route + '/session',
+    { headers: { origin, host, cookie: app.cookie + '; ' + await app.ticket() } })
   const closed = once(ws, 'close')
   let status, frames = 0
   ws.on('message', (bytes, binary) => {

@@ -14,7 +14,7 @@ import { route, browserRoot } from '../login/paths.js'
 const panelHost = 'panel.example.invalid'
 
 /** Simulate Vertra's TLS edge, pinned to a throwaway key for this test only. */
-async function tlsEdge(app, t) {
+async function tlsEdge(app, t, onUpgrade) {
   const keyPath = join(app.dir, 'test-key.pem')
   const cert = execFileSync('openssl', ['req', '-nodes', '-x509', '-newkey', 'ec',
     '-pkeyopt','ec_paramgen_curve:P-256','-days','1','-subj','/CN=' + host,
@@ -31,6 +31,7 @@ async function tlsEdge(app, t) {
   })
   server.on('upgrade',(req,socket,head) => {
     req.headers['x-forwarded-proto'] = 'https'
+    if (onUpgrade?.(req, socket) === false) return
     proxy.ws(req,socket,head).catch(() => socket.destroy())
   })
   server.listen(0,'127.0.0.1')
@@ -41,9 +42,9 @@ async function tlsEdge(app, t) {
     '--ignore-certificate-errors-spki-list=' + pin]
 }
 
-async function openApp(t) {
+async function openApp(t, onUpgrade) {
   const app = await localApp(t)
-  const flags = await tlsEdge(app,t)
+  const flags = await tlsEdge(app,t,onUpgrade)
   const browser = await puppeteer.launch({ executablePath: join(browserRoot, 'chromium'),
     env: { HOME: app.dir, PATH:process.env.PATH }, headless:'shell',pipe:true, defaultViewport:{ width:1200,height:890 },
     args:[...flags,'--disable-gpu','--disable-dev-shm-usage','--disable-webgl'] })
@@ -73,11 +74,28 @@ test('first screen offers DeepSeek but the private viewer still requires host au
     return bounds.top >= 0 && bounds.bottom < innerHeight && bounds.left >= 0 && bounds.right <= innerWidth
   }))
   assert.match(await page.$eval('#token-hint', el => el.innerText), /login\.txt/)
+  let exchanges = 0
+  page.on('request', request => {
+    if (new URL(request.url()).searchParams.has('token')) exchanges++
+  })
   await page.click('#vertra-sign-in')
   assert.equal(await page.evaluate(() => document.activeElement.id), 'token')
+  assert.match(await page.$eval('#token-error', el => el.innerText), /DeepSeek.*login\.txt/)
+  assert.equal(await page.$eval('#token', el => el.getAttribute('aria-invalid')), 'true')
+  await page.type('#token', '   ')
+  assert.equal(await page.$eval('#token-error', el => el.innerText), '')
+  assert.equal(await page.$eval('#token', el => el.hasAttribute('aria-invalid')), false)
+  await page.click('#token-submit')
+  assert.match(await page.$eval('#token-error', el => el.innerText), /login\.txt/)
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'token')
+  assert.equal(exchanges, 0)
+  assert.equal(app.counts.init, 0)
+  await page.$eval('#token', el => el.select())
   await page.type('#token', 'a'.repeat(43))
   await page.click('#vertra-sign-in')
   await page.waitForSelector('#token[aria-invalid="true"]', { timeout: 6000 })
+  assert.match(await page.$eval('#token-error', el => el.innerText), /inválido ou expirado/)
+  assert.equal(exchanges, 1)
   assert.equal(app.counts.init, 0)
   assert.equal(page.url(), origin + '/')
   await page.$eval('#token', el => el.select())
@@ -136,4 +154,69 @@ test('the Harness-only button retains HTTPS Sign in, local approval and the mode
   assert.ok(!app.output.includes('Harness42'))
   await until(() => app.counts.models > 0)
   await page.waitForFunction(() => !document.body.innerText.includes('Add API Key'), {timeout:5000})
+})
+
+async function openLogin(page, app) {
+  await page.goto(origin, { waitUntil: 'domcontentloaded' })
+  await page.type('#token', app.token)
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+    page.click('#vertra-sign-in'),
+  ])
+  assert.equal(page.url(), origin + route)
+  assert.equal(app.counts.init, 0)
+}
+
+async function startViewer(page) {
+  await page.click('#start')
+  await page.waitForFunction(() => document.querySelector('#screen').naturalWidth ||
+    !document.querySelector('#card').hidden, { timeout: 13000 })
+  assert.equal(await page.$eval('#screen', el => el.hidden), false, await page.$eval('#info', el => el.textContent))
+}
+
+test('the viewer opens behind a TLS proxy that rewrites WebSocket headers and adds its own cookie', { timeout: 45000 }, async t => {
+  const { app, page } = await openApp(t, req => {
+    if (req.url !== route + '/session') return
+    req.headers['x-forwarded-proto'] = 'wss'
+    delete req.headers['sec-websocket-protocol']
+    req.headers.cookie = 'edge=rotated; ' + req.headers.cookie
+  })
+  await openLogin(page, app)
+  await startViewer(page)
+  assert.equal(app.counts.init, 1)
+  await page.click('#stop')
+  await until(() => app.counts.cancel === 1 && !app.profiles().length)
+})
+
+test('one click retries a failed WebSocket, while a second tab and an expired login get specific guidance', { timeout: 45000 }, async t => {
+  let upgrades = 0
+  const { app, browser, page } = await openApp(t, (req, socket) => {
+    if (req.url !== route + '/session') return
+    if (++upgrades === 1) {
+      socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+      return false
+    }
+  })
+  async function expectNotice(tab, message) {
+    await tab.click('#start')
+    await tab.waitForSelector('#card:not([hidden])', { timeout: 6000 })
+    assert.match(await tab.$eval('#info', el => el.textContent), message)
+    assert.equal(await tab.$eval('#start', el => el.innerText), 'Tentar novamente')
+  }
+  await openLogin(page, app)
+  await expectNotice(page, /WebSocket não abriu/)
+  assert.equal(app.counts.init, 0)
+  await startViewer(page)
+  assert.equal(app.counts.init, 1)
+  const second = await browser.newPage()
+  await second.goto(origin + route, { waitUntil: 'domcontentloaded' })
+  await expectNotice(second, /outra tentativa/)
+  await page.bringToFront()
+  await page.click('#stop')
+  await until(() => app.counts.cancel === 1 && !app.profiles().length)
+  await second.bringToFront()
+  await browser.deleteCookie(...await browser.cookies())
+  await expectNotice(second, /não confirmou o acesso/)
+  assert.equal(upgrades, 2)
+  assert.equal(app.counts.init, 1)
 })

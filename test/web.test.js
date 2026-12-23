@@ -127,6 +127,7 @@ test('real Web login, WebSocket upgrade and signed session across a restart', as
     assert.equal((await upgrade(port)).status, 401)
     assert.equal((await send(port, '/', { host: 'localhost' })).status, 403)
     assert.equal((await send(port, '/', { 'x-forwarded-proto': 'http' })).status, 403)
+    assert.equal((await send(port, '/', { 'x-forwarded-proto': 'wss' })).status, 403)
     const login = await send(port, '/?token=' + token, { 'x-forwarded-proto': 'https' })
     assert.equal(login.status, 303)
     assert.equal(login.headers.location, './')
@@ -147,6 +148,9 @@ test('real Web login, WebSocket upgrade and signed session across a restart', as
     assert.equal((await send(port, '/', foreign)).status, 403)
     assert.equal((await upgrade(port, foreign)).status, 403)
     assert.equal((await upgrade(port, { cookie, host: 'localhost' })).status, 403)
+    assert.equal((await upgrade(port, { cookie, 'x-forwarded-proto': 'ws' })).status, 403)
+    assert.equal((await upgrade(port, { cookie, 'x-forwarded-proto': 'wss', upgrade: 'other' })).status, 403)
+    assert.equal((await upgrade(port, { cookie, 'x-forwarded-proto': 'wss' })).status, 101)
     assert.equal((await upgrade(port, { cookie })).status, 101)
   })
   await runHarness(cwd, port, async token => {

@@ -1,7 +1,7 @@
 diff --git a/node_modules/@deepseek-ai/dsh-client-remote-connection/lib/index.js b/node_modules/@deepseek-ai/dsh-client-remote-connection/lib/index.js
 --- a/node_modules/@deepseek-ai/dsh-client-remote-connection/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-client-remote-connection/lib/index.js
-@@ -1015,1 +1015,23 @@
+@@ -1015,1 +1015,25 @@
 -const loginLocales = {
 +const loginLocales = {
 +	pt: {
@@ -14,30 +14,36 @@ diff --git a/node_modules/@deepseek-ai/dsh-client-remote-connection/lib/index.js
 +		networkFailed: "Não foi possível confirmar o acesso. Verifique sua conexão.",
 +		open: "Abrir o Harness",
 +		authenticationTitle: "DeepSeek Harness",
-+		authenticationDescription: "Confirme o acesso ao servidor antes de conectar sua conta DeepSeek.",
++		authenticationDescription: "Primeiro, confirme o acesso ao Harness. Depois, você pode conectar sua conta DeepSeek.",
 +		authenticationUnavailable: "O acesso está indisponível. Confira a configuração do servidor.",
 +		pairingScriptRequired: "Ative o JavaScript para solicitar o pareamento.",
-+		tokenLabel: "Token do Harness",
++		tokenLabel: "Token do Harness (obrigatório)",
 +		tokenPlaceholder: "Cole o token ou link de acesso",
-+		tokenHint: "Na Vertra, abra Arquivos → data → login.txt e copie o token. Use sua senha apenas na página oficial do DeepSeek.",
++		tokenHint: "No painel da Vertra, abra Arquivos → data → login.txt e copie o token atual. Use sua senha apenas na página oficial do DeepSeek.",
++		tokenRequired: "Cole o token de data/login.txt para abrir o Harness.",
++		deepseekTokenRequired: "Para entrar com DeepSeek, cole primeiro o token de data/login.txt.",
 +		tokenInvalid: "Token inválido ou expirado. Copie o token atual de data/login.txt e tente novamente.",
 +		tokenFailed: "Não foi possível confirmar o acesso ao Harness. Tente novamente.",
 +		tokenSubmit: "Abrir apenas o Harness",
 +		deepseekSubmit: "Entrar com DeepSeek",
 +		tokenPending: "Conectando…"
 +	},
-@@ -1032,1 +1054,1 @@
+@@ -1032,1 +1056,1 @@
 -		tokenHint: "On a signed-in device, copy the link from Settings → Remote connection and paste it here.",
 +		tokenHint: "On Vertra, copy the Harness token from Files → data → login.txt. Enter your DeepSeek credentials only on the official page.",
-@@ -1035,1 +1057,2 @@
+@@ -1035,1 +1059,4 @@
 -		tokenSubmit: "Continue",
++		tokenRequired: "Paste the token from data/login.txt to open Harness.",
++		deepseekTokenRequired: "To sign in with DeepSeek, first paste the Harness token from data/login.txt.",
 +		tokenSubmit: "Open Harness only",
 +		deepseekSubmit: "Sign in with DeepSeek",
-@@ -1057,1 +1080,2 @@
+@@ -1057,1 +1084,4 @@
 -		tokenSubmit: "继续",
++		tokenRequired: "请先粘贴 data/login.txt 中的令牌以打开 Harness。",
++		deepseekTokenRequired: "要登录 DeepSeek，请先粘贴 data/login.txt 中的 Harness 令牌。",
 +		tokenSubmit: "仅打开 Harness",
 +		deepseekSubmit: "使用 DeepSeek 登录",
-@@ -1100,1 +1124,8 @@
+@@ -1100,1 +1130,8 @@
 -@media(hover:hover){button:not(:disabled):hover{background:light-dark(#3c3c3d,#d4d4d4)}}
 +@media(hover:hover){button:not(:disabled):hover{background:light-dark(#3c3c3d,#d4d4d4)}}
 +.card{max-width:416px}
@@ -47,33 +53,43 @@ diff --git a/node_modules/@deepseek-ai/dsh-client-remote-connection/lib/index.js
 +#vertra-sign-in:hover{background:#2847c3}
 +#token-submit{color:inherit;background:transparent;border:1px solid color-mix(in srgb,currentColor 20%,transparent)}
 +#token-submit:hover{background:color-mix(in srgb,currentColor 6%,transparent)}
-@@ -1117,1 +1148,1 @@
+@@ -1117,1 +1154,1 @@
 -	const language = navigator.language.toLowerCase().startsWith("zh") ? "zh" : "en";
 +	const language = navigator.languages.some(lang => /^pt(-|$)/i.test(lang)) ? "pt" : navigator.language.toLowerCase().startsWith("zh") ? "zh" : "en";
-@@ -1132,1 +1163,3 @@
+@@ -1132,1 +1169,5 @@
 -		const submit = document.getElementById("token-submit");
 +		const submit = document.getElementById("token-submit");
 +		const deepseek = document.getElementById("vertra-sign-in");
 +		deepseek.textContent = t.deepseekSubmit;
-@@ -1146,1 +1179,2 @@
++		// Keep required for accessibility and the no-script fallback. Show errors in the form.
++		form.noValidate = true;
+@@ -1146,2 +1187,9 @@
 -			if (pending !== void 0) return;
+-			let token = input.value.trim();
 +			if (pending !== void 0) return;
 +			const accountLogin = event.submitter === deepseek;
-@@ -1165,2 +1199,2 @@
++			let token = input.value.trim();
++			if (!token) {
++				error.textContent = accountLogin ? t.deepseekTokenRequired : t.tokenRequired;
++				input.setAttribute("aria-invalid", "true");
++				input.focus();
++				return;
++			}
+@@ -1165,2 +1213,2 @@
 -			submit.disabled = true;
 -			submit.textContent = t.tokenPending;
 +			submit.disabled = deepseek.disabled = true;
 +			(accountLogin ? deepseek : submit).textContent = t.tokenPending;
-@@ -1178,1 +1212,1 @@
+@@ -1178,1 +1226,1 @@
 -				if (response.status === 200) location.replace("./");
 +				if (response.status === 200) location.replace(accountLogin ? "/_vertra/deepseek" : "./");
-@@ -1188,1 +1222,2 @@
+@@ -1188,1 +1236,2 @@
 -				submit.disabled = false;
 +				submit.disabled = deepseek.disabled = false;
 +				deepseek.textContent = t.deepseekSubmit;
-@@ -1202,1 +1237,1 @@
+@@ -1202,1 +1251,1 @@
 -	const t = loginLocales.en;
 +	const t = loginLocales.pt;
-@@ -1204,1 +1239,1 @@
+@@ -1204,1 +1253,1 @@
 -	const tokenForm = options.tokenLoginEnabled ? `<form id="token-form" action="./" method="get" aria-labelledby="token-title"><h2 id="token-title"><label id="token-label" for="token">${t.tokenLabel}</label></h2><p id="token-hint" class="hint">${t.tokenHint}</p><input id="token" type="password" name="token" placeholder="${placeholder}" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="token-hint token-error"><p id="token-error" class="error" role="alert"></p><button id="token-submit" type="submit">${t.tokenSubmit}</button></form>` : "";
 +	const tokenForm = options.tokenLoginEnabled ? `<form id="token-form" action="./" method="get" aria-labelledby="token-title"><h2 id="token-title"><label id="token-label" for="token">${t.tokenLabel}</label></h2><p id="token-hint" class="hint">${t.tokenHint}</p><input id="token" type="password" name="token" placeholder="${placeholder}" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="token-hint token-error"><p id="token-error" class="error" role="alert"></p><button id="vertra-sign-in" type="submit">${t.deepseekSubmit}</button><button id="token-submit" type="submit">${t.tokenSubmit}</button></form>` : "";

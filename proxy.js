@@ -25,11 +25,11 @@ export function settings(env) {
   return { origin: url.origin, host: url.host, port: Number(port) }
 }
 
-function allowed(req, config) {
+function allowed(req, config, upgrade = false) {
   const { host, origin, 'x-forwarded-proto': scheme } = req.headers
   return host?.toLowerCase() === config.host
     && (origin === undefined || origin === config.origin)
-    && (scheme === undefined || scheme === 'https')
+    && (scheme === undefined || scheme === 'https' || (upgrade && scheme === 'wss'))
     && req.url.startsWith('/') && !req.url.startsWith('//')
 }
 
@@ -105,7 +105,7 @@ export function createGateway(config) {
     })
   })
   server.on('upgrade', (req, socket, head) => {
-    if (!allowed(req, config)) {
+    if (req.headers.upgrade?.toLowerCase() !== 'websocket' || !allowed(req, config, true)) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
       return
     }
