@@ -33,6 +33,7 @@ export async function workerZip(ram) {
     'login/install.js',
     'login/memory.js',
     'login/paths.js',
+    'login/preflight.js',
     'login/session.js',
     'login/viewer.html',
     'login/viewer.js',
