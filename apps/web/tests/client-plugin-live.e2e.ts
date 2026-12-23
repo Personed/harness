@@ -9,7 +9,7 @@ import {
   assertFixtureInventory, captureStableAria, compareOrRefreshGolden, launchWebScaffold,
   seedSession, watchConsole, webSnapshotMode,
 } from './scaffold.ts'
-import { openSettings, newEnglishPage, saveFailureShot, ZH_BROWSER_LOCALE } from './support.ts'
+import { openSettings, pickProvider, newEnglishPage, saveFailureShot, ZH_BROWSER_LOCALE } from './support.ts'
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/plugins/fixture-live-client', import.meta.url))
 const EXPECTED = fileURLToPath(new URL('./expected/client-plugin-live', import.meta.url))
@@ -32,7 +32,7 @@ async function openDraft(page: Page) {
   const add = dialog.getByRole('button', { name: '添加模型提供商', exact: true })
   await expect.poll(() => add.isEnabled(), { timeout: 10_000 }).toBe(true)
   await add.click()
-  await dialog.getByLabel('提供商', { exact: true }).selectOption('minimax-cn')
+  await pickProvider(dialog, 'minimax-cn')
   const draft = dialog.getByRole('textbox', { name: 'API 密钥', exact: true })
   await draft.waitFor({ timeout: 10_000 })
   return draft

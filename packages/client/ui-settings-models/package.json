@@ -38,7 +38,8 @@
   },
   "scripts": {
     "bundle": "tsdown",
-    "watch": "tsdown --watch"
+    "watch": "tsdown --watch",
+    "styles:picker": "node scripts/picker-styles.mjs"
   },
   "license": "MIT",
   "peerDependencies": {
@@ -59,7 +60,10 @@
     "@deepseek-ai/dsh-remote-mock": "workspace:*",
     "@deepseek-ai/dsh-client-product-analytics": "workspace:*",
     "@deepseek-ai/dsh-util-text-search": "workspace:*",
-    "@deepseek-ai/dsh-client-config": "workspace:*"
+    "@deepseek-ai/dsh-client-config": "workspace:*",
+    "@radix-ui/react-select": "2.2.6",
+    "lucide-react": "1.94.0",
+    "tailwindcss": "4.2.1"
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "workspace:~"
