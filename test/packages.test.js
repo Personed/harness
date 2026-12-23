@@ -43,3 +43,31 @@ test('MCP modules load and the Office ZIP dependency round-trips an attachment',
   const data = Buffer.from('example')
   assert.deepEqual(Buffer.from(unzipSync(zipSync({ 'sample.txt': data }))['sample.txt']), data)
 })
+
+test('both installed pi-ai entries offer Savant without taking over custom subq endpoints', async t => {
+  const entries = ['@deepseek-ai/dsh-llm-pi-ai', '@deepseek-ai/dsh-llm-pi-ai/provider']
+    .map(id => import.meta.resolve(id))
+  const hook = registerHooks({
+    load(url, context, next) {
+      const loaded = next(url, context)
+      if (!entries.includes(url)) return loaded
+      return { ...loaded, source: loaded.source + '\nexport { catalogProvider, catalogModels }\n' }
+    },
+  })
+  t.after(() => hook.deregister())
+  for (const entry of entries) {
+    const { catalogProvider, catalogModels } = await import(entry)
+    assert.ok(catalogModels('nvidia').size > 0)
+    assert.deepEqual([...catalogModels('subq').keys()], ['subq-savant-latest', 'subq-savant-1.4', 'subq-savant-1.5'])
+    const provider = catalogProvider('subq')
+    assert.equal(provider.baseUrl, 'https://api.subq.ai/v1')
+    const auth = await provider.auth.apiKey.resolve({
+      signal: new AbortController().signal,
+      ctx: { env: key => key === 'SUBQ_API_KEY' ? 'local-test-only' : undefined },
+    })
+    assert.equal(auth.source, 'SUBQ_API_KEY')
+    const custom = { api: 'openai-completions', baseURL: 'https://custom.example.invalid/v1' }
+    assert.equal(catalogProvider('subq', custom), undefined)
+    assert.equal(catalogModels('subq', custom).size, 0)
+  }
+})

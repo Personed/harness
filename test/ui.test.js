@@ -220,3 +220,59 @@ test('one click retries a failed WebSocket, while a second tab and an expired lo
   assert.equal(upgrades, 2)
   assert.equal(app.counts.init, 1)
 })
+
+test('installed provider picker offers SubQ and NVIDIA NIM and saves a Savant route', { timeout: 60000 }, async t => {
+  const { app, page } = await openApp(t)
+  page.setDefaultTimeout(9000)
+  await page.goto(origin, { waitUntil: 'domcontentloaded' })
+  await page.type('#token', app.token)
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+    page.click('#token-submit'),
+  ])
+  async function click(text) {
+    const handle = await page.waitForFunction(text => [...document.querySelectorAll('button, [role=menuitem], [role=option]')]
+      .find(el => el.innerText.trim() === text && el.offsetWidth && !el.disabled), {}, text)
+    await handle.asElement().click()
+  }
+  await click('Continue')
+  await click('Add API Key')
+  await click('Configure later')
+  await page.click('[aria-label="Account menu"]')
+  await click('Settings')
+  await click('Models')
+  await click('Add model provider')
+  const picker = '[role="combobox"][aria-label="Provider"]'
+  await page.click(picker)
+  await page.waitForSelector('[role="listbox"]')
+  const options = await page.$$eval('[role="option"]', items => items.map(item => item.textContent))
+  assert.ok(options.includes('openai') && options.includes('anthropic'))
+  assert.equal(options.filter(label => label === 'SubQ').length, 1)
+  assert.equal(options.filter(label => label === 'NVIDIA NIM').length, 1)
+  await click('NVIDIA NIM')
+  await page.waitForSelector('input[placeholder*="NVIDIA_API_KEY"]')
+  await page.setViewport({ width: 390, height: 810 })
+  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }])
+  await page.click(picker)
+  await page.waitForSelector('[role="listbox"]', { visible: true })
+  await page.keyboard.type('subq')
+  await page.waitForFunction(() => document.activeElement.textContent === 'SubQ')
+  const fits = await page.$eval('[role="listbox"]', el => {
+    const rect = el.getBoundingClientRect()
+    const item = document.activeElement.getBoundingClientRect()
+    return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight &&
+      item.top >= rect.top && item.bottom <= rect.bottom
+  })
+  assert.ok(fits)
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('input[placeholder*="SUBQ_API_KEY"]')
+  assert.equal(await page.$eval(picker, button => button.textContent), 'SubQ')
+  const panel = await page.waitForSelector('[role="tabpanel"]:not([hidden])')
+  const advanced = await panel.waitForSelector('::-p-aria(Advanced settings[role="button"])')
+  await advanced.press('Enter')
+  await page.waitForSelector('input[placeholder="https://api.subq.ai/v1"]')
+  const apply = await panel.waitForSelector('::-p-aria(Apply[role="button"])')
+  await apply.press('Enter')
+  await page.waitForSelector('[aria-label="Edit SubQ (subq)"]')
+  assert.equal(app.counts.init, 0)
+})

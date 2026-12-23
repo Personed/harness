@@ -1,0 +1,110 @@
+/* Match adjacent settings inputs and the app's translucent menu material. */
+.trigger,
+.item {
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.trigger {
+  height: 32px;
+  padding: 0 10px;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+  text-align: start;
+  -webkit-app-region: no-drag;
+}
+
+.trigger:focus-visible,
+.trigger[data-state='open'] {
+  outline: 1px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -1px;
+}
+
+.trigger > span,
+.item > span {
+  min-width: 0;
+}
+
+.trigger svg,
+.item svg {
+  flex-shrink: 0;
+}
+
+.trigger > svg,
+.symbol,
+.scroll {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.symbol[data-provider='subq'] {
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.symbol[data-provider='nvidia'] {
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.content {
+  z-index: 1100;
+  box-sizing: border-box;
+  width: var(--radix-select-trigger-width);
+  max-width: var(--radix-select-content-available-width);
+  max-height: min(360px, var(--radix-select-content-available-height));
+  box-shadow: var(--dsw-elevation-prominent);
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+}
+
+.viewport {
+  padding: 5px;
+}
+
+.item {
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: var(--dsw-radius-md);
+  outline: none;
+}
+
+.item[data-highlighted] {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.item[data-state='checked'] {
+  font-weight: 500;
+}
+
+.check,
+.scroll {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.check {
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.scroll {
+  min-height: 22px;
+}
+
+.trigger:disabled,
+.item[data-disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (pointer: coarse) {
+  .trigger,
+  .item {
+    min-height: 44px;
+  }
+}
