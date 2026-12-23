@@ -2,7 +2,6 @@
 import { action, DreamError, storage } from './policy.js'
 import { Engine } from './engine.js'
 import { recall } from './memory.js'
-import { GitHub, githubAction } from './github.js'
 
 export const name = 'dreaming'
 export const inject = [
@@ -12,7 +11,7 @@ export const inject = [
 
 const path = '/api/dreaming'
 
-async function readBody(req, schema) {
+async function readBody(req) {
   const parts = []
   let length = 0
   for await (const part of req) {
@@ -20,26 +19,26 @@ async function readBody(req, schema) {
     if (length > 16384) throw new DreamError('invalid')
     parts.push(part)
   }
-  try { return schema.parse(JSON.parse(Buffer.concat(parts).toString())) }
+  try { return action.parse(JSON.parse(Buffer.concat(parts).toString())) }
   catch { throw new DreamError('invalid') }
 }
 
 /** No CORS, anonymous, shared-link or agent controls. Every operation requires a signed-in owner. */
-export function handler(engine, endpoint = path, schema = action) {
+export function handler(engine) {
   return async (req, res, peer) => {
     res.setHeader('Cache-Control', 'private, no-store')
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     const h = req.headers
-    if (peer?.principal.kind !== 'owner' || peer.signal.aborted || req.url !== endpoint ||
+    if (peer?.principal.kind !== 'owner' || peer.signal.aborted || req.url !== path ||
         req.method !== 'POST' || h['content-type'] !== 'application/json' ||
         h['x-harness-dreaming'] !== '1' || h['sec-fetch-site'] !== 'same-origin' ||
-        !['https://' + h.host, 'http://' + h.host].includes(h.origin)) {
+        ![ 'https://' + h.host, 'http://' + h.host ].includes(h.origin)) {
       return res.writeHead(403).end('{"error":"denied"}')
     }
     try {
-      const body = await readBody(req, schema)
+      const body = await readBody(req)
       peer.signal.throwIfAborted()
-      const result = await engine.request(body, peer.signal)
+      const result = await engine.request(body)
       res.end(JSON.stringify(result))
     } catch (err) {
       const error = err instanceof DreamError ? err.message : 'failed'
@@ -53,9 +52,8 @@ export async function apply(ctx) {
   const domain = await ctx.storageDomain.open(storage)
   const table = domain.table('projects')
   const engine = new Engine(ctx, table)
-  const github = new GitHub(ctx.workspaceRegistry)
   ctx.on('dispose', async () => {
-    await Promise.all([engine.stop(), github.close()])
+    await engine.stop()
     await domain.close()
   })
   ctx.on('session/event', (session, event) => engine.touch(session, event))
@@ -66,10 +64,6 @@ export async function apply(ctx) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact', path, auth: 'required', handler: handler(engine),
   }), 'dreaming: owner settings')
-  ctx.effect(() => ctx.webServer.register({
-    kind: 'exact', path: '/api/harness-github', auth: 'required',
-    handler: handler(github, '/api/harness-github', githubAction),
-  }), 'GitHub: owner workspace actions')
   ctx.effect(() => {
     let active = false
     const tick = () => {

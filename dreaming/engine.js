@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { clock, DreamError, fail, fresh, maxMemories, prune, routeId } from './policy.js'
-import { collect, exclude, merge, moderate, visible } from './memory.js'
-import { embeddingConfig, similarity } from './semantic.js'
+import { collect, merge, moderate, visible } from './memory.js'
 import { catalog, routeBatch } from './router.js'
 
 const utcDay = at => new Date(at).toISOString().slice(0, 10)
@@ -32,11 +31,8 @@ export class Engine {
   }
 
   view(id) {
-    const { config, version, memories, journal, spent, privateIds = [] } = this.snapshot(id)
-    const workspace = this.ctx.workspaceRegistry.get(id)
-    const sessions = workspace ? visible(this.ctx, workspace) : []
-    return { config, version, memories, journal, spent, privateIds, sessions,
-      embeddings: embeddingConfig()?.host, busy: this.pending.has(id) }
+    const { config, version, memories, journal, spent } = this.snapshot(id)
+    return { config, version, memories, journal, spent, busy: this.pending.has(id) }
   }
 
   async commit(id, state) {
@@ -68,13 +64,6 @@ export class Engine {
     const id = body.workspace
     const ws = registry.get(id)
     if (!ws) fail('missing')
-    if (body.action === 'semantic') {
-      return this.exclusive(id, async signal => {
-        const state = this.snapshot(id)
-        if (body.version !== state.version) fail('stale')
-        return { matches: await similarity(this.ctx, state, ws, body.query, signal) }
-      })
-    }
     if (body.action === 'cancel') {
       const job = this.pending.get(id)
       if (job) { job.controller.abort(); await job.done }
@@ -93,9 +82,6 @@ export class Engine {
             prune(state, this.now())
             break
           }
-          case 'private':
-            exclude(state, ws, body.session)
-            break
           case 'memory':
             moderate(state, body, this.now())
             break
@@ -125,7 +111,7 @@ export class Engine {
       signal.throwIfAborted()
       const current = this.ctx.workspaceRegistry.get(ws.id)
       if (!current || current.path !== ws.path) fail('missing')
-      const members = new Set(visible(this.ctx, current, state))
+      const members = new Set(visible(this.ctx, current))
       if (entry.sources.some(s => !members.has(s.session))) fail('missing')
       if (scheduled && !this.idle(ws, state.config)) fail('deferred')
     }

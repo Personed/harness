@@ -11,12 +11,12 @@
     "start": "node index.js",
     "test": "node --test --test-concurrency=1 test/*.test.js",
     "postinstall": "node multi/postinstall.js",
-    "test:multi": "node --test --test-concurrency=1 test/multi*.test.js test/single*.test.js",
+    "test:multi": "node --test --test-concurrency=1 test/multi*.test.js",
     "pack:vertra": "node multi/pack.js",
     "test:login": "node --test --test-concurrency=1 test/login.test.js test/ui.test.js test/web.test.js",
     "test:memory": "node test/memory.js",
     "typecheck": "tsc -p tsconfig.json",
-    "setup:native": "npm ci --include=dev"
+    "setup:worker": "npm ci --include=dev"
   },
   "dependencies": {
     "fflate": "0.8.4",

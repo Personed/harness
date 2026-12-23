@@ -72,7 +72,7 @@
     el('message').textContent = 'Confirmando o acesso ao Harness…'
     request = new AbortController()
     const { signal } = request
-    const path = location.pathname + '/session'
+    const path = '/_vertra/deepseek/session'
     deadline = setTimeout(() => finish('prepare'), 12000)
     try {
       const response = await fetch(path, {

@@ -1,10 +1,13 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { access, servePortal } from './access.js'
-import { accounts, sid } from './store.js'
+import { accounts, limiter, normalize, sid, ttl } from './store.js'
 import { broker } from './broker.js'
 import { provider } from './provider.js'
-import { body, checkHost, closeServer, cookie, digest, fail, html, integer, isSecret, json, parseOrigin, secret, secure, serverFor } from './common.js'
+import { body, checkHost, closeServer, cookie, digest, fail, html, integer, isSecret, issue, json, parseOrigin, secret, secure, serverFor } from './common.js'
+
+const assets = new Map([['/', 'index.html', 'text/html'], ['/portal.js', 'portal.js', 'text/javascript'],
+  ['/portal.css', 'portal.css', 'text/css']].map(([route, path, type]) =>
+  [route, [readFileSync(new URL('public/' + path, import.meta.url)), type + '; charset=utf-8']]))
 
 export function configure(origin, env) {
   const ram = integer(env.MULTI_WORKER_MB, 512, 512, 8192)
@@ -46,7 +49,7 @@ export async function portal({ origin, env, dir = resolve('data/portal'), create
   const db = await accounts(dir, env)
   const allocation = provider(db, config, create)
   const gate = broker(db, config)
-  const authorize = access(db, config, gate, adminAction)
+  const rate = limiter()
   const poll = setInterval(() => { gate.sweep(); allocation.schedule() }, 5000)
   poll.unref()
   function state(me) {
@@ -144,7 +147,16 @@ export async function portal({ origin, env, dir = resolve('data/portal'), create
       if (input.action === 'standby') allocation.schedule()
       return json(res, reply)
     }
-    if (servePortal(req, res)) return
+    const asset = assets.get(req.url)
+    if (req.method === 'GET' && asset) {
+      if (req.url !== '/' && req.headers['sec-fetch-site'] === 'cross-site') fail(403)
+      res.setHeader('Content-Security-Policy', "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; " +
+        "script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; form-action 'self'")
+      res.setHeader('Cross-Origin-Opener-Policy', 'same-origin')
+      res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
+      res.writeHead(200, { 'Content-Type': asset[1] }).end(asset[0])
+      return
+    }
     secure(req, origin)
     if (req.method === 'GET' && req.url === '/api/state') {
       return json(res, state(db.session(cookie(req, sid))))
@@ -163,9 +175,42 @@ export async function portal({ origin, env, dir = resolve('data/portal'), create
         <input type="hidden" name="ticket" value="${ticket}"><button>Abrir ambiente</button></form>
         <script nonce="${nonce}">document.forms[0].submit()</script></html>`)
     }
-    const me = await authorize(req, res)
-    if (!me) return
+    const data = await body(req)
     const { url } = req
+    if (url === '/api/login' || url === '/api/register') {
+      const register = url === '/api/register'
+      if (register && config.checking && !normalize(data.email).endsWith('@example.invalid'))
+        fail(403, 'Validação em andamento. Aguarde a abertura do cadastro público.')
+      rate('auth', 120, 60_000)
+      rate('address:' + digest(normalize(data.email)), 10, 300_000)
+      if (register) rate('signup', 12, 60_000)
+      const token = await db.authenticate(data, register, config.maxUsers)
+      const previous = db.session(cookie(req, sid))
+      if (previous) {
+        db.run('DELETE FROM sessions WHERE hash=?', previous.hash)
+        gate.sweep()
+      }
+      issue(res, sid, token, ttl)
+      return json(res, { ok: true })
+    }
+    const me = db.session(cookie(req, sid))
+    if (!me) fail(401, 'Entre novamente para continuar.')
+    rate('api:' + me.id, 90, 60_000)
+    if (url === '/api/logout') {
+      db.run('DELETE FROM sessions WHERE hash=?', me.hash)
+      gate.sweep()
+      issue(res, sid, '', 0)
+      res.setHeader('Clear-Site-Data', '"cache", "storage"')
+      return json(res, { ok: true })
+    }
+    if (url === '/api/password') {
+      rate('change:' + me.id, 6, 300_000)
+      const token = await db.changePassword(me, data)
+      gate.stop(me.id, me.id)
+      issue(res, sid, token, ttl)
+      return json(res, { ok: true })
+    }
+    if (url === '/api/admin') return json(res, adminAction(me, data))
     if (me.role !== 'member') fail(403)
     if (url === '/api/stop') {
       gate.stop(me.id, me.id)
