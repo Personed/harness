@@ -1,6 +1,5 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
@@ -23,22 +22,11 @@ async function run(cmd,args,more={}) {
   const [code] = await once(child,'exit')
   if (code !== 0) throw Error('Falha ao preparar a instalação do Harness.')
 }
-export async function prepareWorker(port) {
+export async function prepareNative() {
   if (existsSync(marker) && existsSync(join(root,'node_modules/.bin/dsh')) && readFileSync(marker,'utf8')===installStamp()) return
-  const busy=createServer((req,res)=>{
-    const health=req.url==='/healthz'
-    res.writeHead(health?200:503,{'Content-Type':'text/plain; charset=utf-8','Retry-After':'20','Cache-Control':'no-store'})
-    res.end(health?'starting':'Preparando seu ambiente. Aguarde a liberação pelo portal.')
-  })
-  busy.listen(port,'0.0.0.0')
-  await once(busy,'listening')
-  try {
-    console.log('Preparando as dependências exclusivas do ambiente.')
-    await run(process.execPath,['--max-old-space-size=100','multi/dependencies.js'])
-    await run('npm',['rebuild','--include=dev','--offline','--no-audit','--no-fund'],{HARNESS_DEFER_BUILD:'1'})
-    await run(process.execPath,['multi/postinstall.js'])
-    if (!existsSync(marker)) throw Error('Instalação incompleta.')
-  } finally {
-    await new Promise(resolve=>{busy.close(resolve);busy.closeAllConnections()})
-  }
+  console.log('Preparando as dependências exclusivas do ambiente.')
+  await run(process.execPath,['--max-old-space-size=100','multi/dependencies.js'])
+  await run('npm',['rebuild','--include=dev','--offline','--no-audit','--no-fund'],{HARNESS_DEFER_BUILD:'1'})
+  await run(process.execPath,['multi/postinstall.js'])
+  if (!existsSync(marker)) throw Error('Instalação incompleta.')
 }

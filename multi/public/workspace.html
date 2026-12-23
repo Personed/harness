@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Harness Web</title>
+<link rel="stylesheet" href="/portal.css">
+<link rel="stylesheet" href="./workspace.css">
+<script defer src="./workspace.js"></script>
+</head>
+<body>
+<header><div class="nav wrap">
+<a class="brand" href="/"><span aria-hidden="true">H</span>Harness <small>Web</small></a>
+<nav><a href="/">Portal</a><button id="leave">Liberar vaga</button></nav>
+</div></header>
+<main class="wrap">
+<div class="row"><h1>Meu ambiente</h1><small id="lease"></small></div>
+<p id="info" role="status" hidden></p>
+<div class="columns">
+<aside>
+<div class="row"><h2>Arquivos</h2><button id="new" aria-label="Novo arquivo">+ Novo</button></div>
+<div id="files"></div>
+<p class="muted">Até 32 arquivos de texto de 128 KiB por conta.</p>
+</aside>
+<section>
+<div class="row"><h2>Conversa</h2><button id="clear" class="link">Limpar histórico</button></div>
+<form id="composer">
+<div class="options">
+<label>Provedor<select id="provider">
+<option value="deepseek" data-model="deepseek-flash">DeepSeek</option>
+<option value="subq" data-model="subq-savant-latest">SubQ</option>
+<option value="nvidia" data-model="minimaxai/minimax-m3.1-flash">NVIDIA NIM</option>
+<option value="openai" data-model="gpt-4o-mini">OpenAI</option>
+</select></label>
+<label>Modelo<input id="model" value="deepseek-flash" required maxlength="150" spellcheck="false"></label>
+<label>Chave de API<input type="password" id="key" placeholder="Somente nesta aba" autocomplete="off" required maxlength="2048"></label>
+</div>
+<div id="turns" aria-live="polite"></div>
+<div class="box">
+<textarea id="prompt" aria-label="Mensagem" placeholder="Escreva uma mensagem…" rows="3" maxlength="8000" required></textarea>
+<div class="row"><select id="attachment" aria-label="Anexar um arquivo a esta mensagem"></select><button class="primary" id="send">Enviar</button></div>
+</div>
+<p class="muted">O provedor recebe sua mensagem, o arquivo selecionado e até quatro trocas anteriores com esse modelo. A chave passa pelo servidor e não é salva. O uso da API pode gerar custos.</p>
+</form>
+</section>
+</div>
+</main>
+<dialog id="editor">
+<form id="document">
+<div class="row"><h2>Editar arquivo</h2><button type="button" id="cancel">Fechar</button></div>
+<label>Nome<input required id="name" placeholder="projeto.md" maxlength="96"></label>
+<textarea id="content" aria-label="Conteúdo do arquivo" spellcheck="false" rows="15"></textarea>
+<p id="error" role="alert"></p>
+<div class="row"><button class="danger" id="remove" type="button">Excluir</button><button class="primary" id="save">Salvar arquivo</button></div>
+</form>
+</dialog>
+</body></html>

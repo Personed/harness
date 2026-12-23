@@ -1,23 +1,29 @@
-// Build from a fixed manifest. No application data, secrets, tests or installed modules.
+// One deployment. Only source files from the manifest can enter the archive.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { zipSync } from 'fflate'
-import { workerZip } from './provider.js'
-import { integer } from './common.js'
 
 const root = join(import.meta.dirname, '..')
 const out = join(root, 'dist-multi')
-const ram = integer(process.env.MULTI_WORKER_MB, 512, 512, 8192)
-const agent = await workerZip(ram)
-const portal = Object.create(null)
-for (const name of ['index.js','LICENSE','vertracloud.config','multi/store.js','multi/broker.js',
-  'multi/portal.js','multi/provider.js','multi/common.js','multi/public/portal.js',
-  'multi/public/index.html','multi/public/portal.css']) portal[name] = readFileSync(join(root, name))
-portal['multi/worker-' + ram + '.bin'] = agent
-const { version, engines } = JSON.parse(readFileSync(join(root, 'package.json')))
-portal['package.json'] = Buffer.from(JSON.stringify({ name:'harness-portal', private:true, version,
-  type:'module', main:'index.js', engines, scripts:{start:'node --max-old-space-size=144 index.js'} }, null, 2))
+const entries = Object.create(null)
+const manifest = {
+  '': ['LICENSE', 'index.js', 'package.json', 'package-lock.json', '.npmrc', 'vertra.patch.yml', 'vertracloud.config'],
+  multi: ['access.js','boot.mjs','bridge.js','common.js','dependencies.js','install.js','leases.js',
+    'native.js','postinstall.js','single.js','store.js','workspace.js'],
+  'multi/public': ['index.html','portal.js','portal.css','workspace.html','workspace.js','workspace.css'],
+  components: ['build.js'],
+  'components/ui': ['layout.css','model-selector.tsx','provider-icons.tsx','select.module.css','select.tsx'],
+  dreaming: ['client.js','engine.js','git.js','github.js','index.js','memory.js','package.json','policy.js','router.js','semantic.js'],
+  login: ['browser.js','client.js','host.js','install.js','memory.js','paths.js','session.js','viewer.html','viewer.js','worker.js'],
+  patches: ['client-remote-connection','client-ui-settings-models','host-webserver','llm-pi-ai','upstream-skills']
+    .map(name => '@deepseek-ai+dsh-' + name + '+0.3.0-rc.4.patch'),
+}
+for (const [dir, files] of Object.entries(manifest)) {
+  for (const file of files) {
+    const path = dir ? dir + '/' + file : file
+    entries[path] = readFileSync(join(root, path))
+  }
+}
 mkdirSync(out, { recursive: true })
-writeFileSync(join(out,'portal.zip'), zipSync(portal, {level:6}))
-writeFileSync(join(out,'worker.zip'), agent)
-console.log('dist-multi/portal.zip (512 MB) · dist-multi/worker.zip (' + ram + ' MB)')
+writeFileSync(join(out,'harness-unico.zip'), zipSync(entries, { level: 6, mtime: new Date(2026,0,1) }))
+console.log('dist-multi/harness-unico.zip · uma aplicação de 1536 MB')
