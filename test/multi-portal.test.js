@@ -55,13 +55,13 @@ test('suspension and revocation still invalidate active sessions, restoring a me
   assert.equal((await f.api('login',people[0])).status,401)
   await manage('restore')
   const active=(await f.api('login',people[0])).cookie
-  assert.match((await send(f.port,site,'/',null,active)).text,/DeepSeek Harness/)
+  assert.match((await send(f.port,site,'/',null,active)).headers.location,/^\/_h\//)
   await manage('revoke')
   assert.equal((await f.api('state',null,active)).json.me,undefined)
-  assert.equal((await send(f.port,site,'/worker.js',null,active)).status,401)
+  assert.equal((await send(f.port,site,'/worker.js',null,active)).status,404)
 })
 
-test('the authenticated root delivers the web profile directly even with obsolete provisioning variables',async t=>{
+test('the authenticated root opens the native profile directly even with obsolete provisioning variables',async t=>{
   const f=await fixture(t,{env:{ MULTI_ROLE:'portal', MULTI_POOL:'unused', MULTI_PROVISION:'auto',
     MULTI_WORKER_MB:'unused', VERTRA_API_KEY:'must-not-be-used' }})
   const unauth=await send(f.port,site,'/')
@@ -70,13 +70,16 @@ test('the authenticated root delivers the web profile directly even with obsolet
   for(const [route,person] of [['login',admin],['register',people[0]],['register',people[1]]]) {
     const auth=(await f.api(route,person)).cookie
     const page=await send(f.port,site,'/',null,auth)
-    assert.equal(page.status,200)
-    assert.match(page.text,/entry\.js/)
+    assert.equal(page.status,303)
+    assert.match(page.headers.location,/^\/_h\/[a-f0-9]{24}\/$/)
+    const app=await send(f.port,site,page.headers.location,null,auth)
+    assert.equal(app.status,200)
+    assert.match(app.text,/DeepSeek Harness/)
     assert.doesNotMatch(page.text,/portal\.js|_space|Meu ambiente/)
     assert.deepEqual(Object.keys((await f.api('state',null,auth)).json).filter(k=>k==='runtime'),[])
     assert.equal((await send(f.port,site,'/internal/worker',{},auth)).status,404)
-    assert.equal((await send(f.port,site,'/NOTICE.txt',null,auth)).status,200)
+    assert.equal((await send(f.port,site,'/worker.js',null,auth)).status,404)
     await f.api('logout',{},auth)
-    assert.equal((await send(f.port,site,'/entry.js',null,auth)).status,401)
+    assert.equal((await send(f.port,site,page.headers.location,null,auth)).headers.location,'/')
   }
 })

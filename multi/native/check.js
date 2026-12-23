@@ -31,11 +31,10 @@ const tools = {
     return exec('npm',['pack','--offline','--ignore-scripts']).includes('local-fixture-1.0.0.tgz')
   }),
 }
-console.error('verified',JSON.stringify(tools))
 tools.pty = await new Promise(resolve=>{
   let child
   try { child=pty.spawn('/bin/bash',['-c','test -t 0 && read line && echo ready-$line'],{cwd:process.cwd(),env:process.env}) }
-  catch (error) { return resolve(String(error.message).slice(0,60)) }
+  catch { return resolve(false) }
   let output=''
   const timer=setTimeout(()=>{try { child.kill() } catch {} resolve(false)},4000)
   child.onData(s=>{output+=s})
@@ -43,6 +42,5 @@ tools.pty = await new Promise(resolve=>{
   child.write('terminal\r')
   child.onExit(()=>{clearTimeout(timer);resolve(output.includes('ready-terminal') || 'no-output')})
 })
-console.error('tty',String(tools.pty))
 tools.chromium = await checkBrowser().catch(()=> 'unavailable')
 console.log(JSON.stringify(tools))

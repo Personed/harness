@@ -1,46 +1,55 @@
 # DeepSeek Harness na Vertra
 
-A branch `vertra-multiuser` publica uma única aplicação. Abrir `/` com uma sessão válida carrega o DeepSeek Harness diretamente. Entrar ou criar uma conta leva ao mesmo endereço. O primeiro acesso já oferece a área de trabalho padrão e o campo de mensagem.
+A branch `vertra-multiuser` publica o DeepSeek Harness 0.3.0-rc.4 em uma única aplicação da Vertra. O endereço público é [harness.sp1.vertraweb.app](https://harness.sp1.vertraweb.app/).
 
-## Contas
+## Acesso direto
 
-O menu da conta no Harness abre **Minha conta do Harness** ou **Harness account** em `/account`. Nessa página é possível alterar a senha e sair. Administradores também podem pausar cadastros, suspender ou reativar contas e revogar sessões. A sessão de login dura até 12 horas.
+Entre ou crie uma conta. Com a sessão válida, a página inicial abre o Harness automaticamente. Contas que tinham um ambiente desconectado usam o mesmo fluxo. O menu **Minha conta do Harness** abre `/account` para trocar a senha ou sair. Administradores também podem pausar cadastros, suspender e reativar contas e revogar sessões.
 
-O servidor mantém usuários, senhas derivadas, sessões e preferências de cadastro no banco existente em `data/portal/portal.sqlite`. O primeiro início adiciona a tabela `workspaces`. As antigas tabelas de alocação permanecem intocadas e não participam da entrada. Os arquivos que ficavam em volumes externos só podem ser recuperados de cópias desses volumes.
+## Execução
 
-## Instalação
+O ponto de entrada `index.js` atende a única porta pública. Cada conta ativa tem um processo local do DSH com o perfil web nativo. O servidor encaminha HTTP e WebSocket após verificar a sessão e a origem. A porta interna usa endereço de loopback, chave por processo e cookie privado. Não há necessidade de configurar outros aplicativos ou chaves da API da Vertra.
 
-Use a mesma aplicação com Node.js 26 na Vertra, 512 MB e o volume persistente `data/`. O arquivo `vertracloud.config` inicia `index.js`. Configure as variáveis privadas no painel.
+O terminal usa Bash e um pseudoterminal Linux próprio. Git, Node, npm, Python e o compilador do sistema ficam disponíveis. Instale dependências no projeto ou em `$HOME/.local`. O terminal opera nos arquivos da conta no servidor. Ele não controla a área de trabalho física do usuário.
+
+As tarefas continuam com a aba fechada enquanto o processo e a sessão estiverem ativos. O login dura até 12 horas. O processo da conta encerra quando a última sessão expira ou é revogada. Reiniciar o aplicativo interrompe processos em andamento. Dreaming é opcional e usa o modelo que a pessoa configurar.
+
+## Modelos e navegador
+
+Em **Configurações → Modelos**, configure suas próprias credenciais. Há suporte a DeepSeek, SubQ, NVIDIA NIM e aos demais provedores instalados. Créditos de inferência são de responsabilidade da conta do provedor.
+
+Nesta hospedagem o Chromium remoto não iniciou com a proteção interna ativa. Para conectar a conta do DeepSeek, abra a página oficial pelo botão de conexão. Após autorizar, copie o endereço de retorno que começa com `http://127.0.0.1`, mesmo que a aba mostre erro de conexão. Cole-o somente no campo indicado no próprio Harness. O endereço expira e deve ser mantido em segredo. O DSH confere a tentativa e conclui a troca usando PKCE. Também é possível usar uma chave de API. O navegador lateral da edição web usa quadros do navegador local e depende de o site aceitar incorporação.
+
+## Instalação e dados
+
+Use Linux x64, Node.js 26, 1.536 MB de RAM e o volume persistente `data/` no serviço atual. Configure as variáveis privadas no painel.
 
 | Variável | Finalidade |
 | --- | --- |
 | `DSH_PUBLIC_URL` | Origem pública HTTPS, sem caminho ou porta |
 | `MULTI_ADMIN_EMAIL` | E-mail do administrador inicial |
 | `MULTI_ADMIN_PASSWORD` | Senha inicial de 12 a 200 caracteres |
-| `MULTI_ACCOUNT_LIMIT` | Limite opcional de membros, com padrão de 250 |
+| `MULTI_ACCOUNT_LIMIT` | Limite opcional de membros cadastrados, com padrão de 250 |
 
-A conta inicial só é criada se ainda não houver administrador no banco. A aplicação ignora `MULTI_ROLE`, `MULTI_POOL`, `MULTI_PROVISION` e as antigas variáveis de ambientes. Nenhuma chave da API da Vertra é necessária.
+O administrador é criado somente se o banco ainda não tiver um. As contas, sessões e preferências ficam no banco existente em `data/portal/portal.sqlite`. As tabelas antigas de alocação permanecem intocadas. Cada conta tem um diretório persistente em `data/members/<id>/` com os subdiretórios `dsh/`, `workspace/` e `tmp/`.
 
-## Execução e dados
+No primeiro acesso, o servidor importa os arquivos da última cópia sincronizada pelo perfil virtual, se existir. A extração vai para um diretório novo e a cópia compactada original permanece no banco. As edições posteriores usam diretamente o volume. Arquivos que existiam apenas nos volumes externos antigos dependem de backups desses volumes. Proteja todo o diretório `data/` e as cópias de segurança, pois podem conter credenciais de provedores.
 
-O servidor entrega o cliente original e o perfil web do Harness. O runtime experimental oficial roda em um Web Worker da aba. O sistema de arquivos virtual e o terminal ficam no navegador. O agente não tem acesso ao shell da hospedagem. Tarefas precisam de uma aba ativa. Instalação nativa de pacotes, navegador remoto para login no DeepSeek, o complemento local Dreaming e ferramentas que exigem processos do sistema ficam restritos ao modo nativo.
+## Limites do serviço
 
-O navegador envia uma cópia compactada dos diretórios virtuais de usuário e de trabalho ao servidor após alterações. O limite é de 12 MiB compactados por conta. O servidor guarda a cópia sem extraí-la e confere a sessão e a versão em cada gravação. Em caso de edição simultânea, a aba desatualizada avisa sobre o conflito. Proteja o volume e os backups como dados confidenciais. A cópia pode conter credenciais de provedores e a compactação não fornece criptografia.
+O servidor da Vertra oferece Landlock. O Harness aplica regras de arquivos, sinais e comunicação entre processos e um filtro seccomp. O acesso ao terminal recebe um par de descritores privado. O processo de cada conta recebe um conjunto mínimo de variáveis. Um teste de inicialização verifica a escrita no diretório permitido, a recusa de leitura externa e o terminal. O projeto também suporta Bubblewrap no Linux com namespaces de usuário para desenvolvimento.
 
-Em **Configurações → Modelos**, cada pessoa usa as próprias chaves. O servidor encaminha as chamadas aos endereços HTTPS fixos em `multi/browser/routes.js`, incluindo DeepSeek, SubQ e NVIDIA NIM. Outros endpoints precisam permitir chamadas do navegador. A aplicação não fornece créditos de inferência.
+A memória, CPU, rede e disco são compartilhados dentro do mesmo serviço. Uma carga pesada pode afetar outras contas. Os processos não têm máquinas virtuais, redes ou cotas de CPU e disco independentes. Para execução de comandos por pessoas sem relação de confiança, avalie esses limites e o controle de cadastros em `/account`.
 
 ## Desenvolvimento e verificação
 
-Use Node.js 24.22.3 ou superior da linha 24, ou 26.13.1 ou superior. A compilação local precisa de mais memória que a execução na Vertra.
+Use Node.js 24.22.3 ou superior da linha 24 ou 26.13.1 ou superior. Os testes de integração usam Linux x64, Bubblewrap, OpenSSL, Python e contas descartáveis. As respostas de modelos e as autorizações do provedor são simuladas localmente.
 
 ```sh
 npm ci --include=dev
-npm run build:web
 npm run typecheck
 npm test
 npm run pack:vertra
 ```
 
-A compilação prepara o perfil instalado, o catálogo Pi, a interface e os avisos de licenças em `multi/harness.bundle`. Versione esse arquivo junto com alterações no empacotamento, na interface instalada, nos patches ou nas dependências. Assim a publicação pelo GitHub usa somente as dependências de produção e dispensa a compilação no servidor. Para envio manual, o único pacote necessário é `dist-multi/harness.zip`.
-
-Os testes em Chromium usam contas descartáveis, HTTPS local e uma resposta de modelo simulada. O teste com registro legado desconectado verifica que a página inicial carrega o próprio Harness sem intermediação.
+A instalação aplica os patches às dependências fixadas e prepara o cliente. A Vertra usa o código desta branch e `vertracloud.config`. Para envio manual, o pacote `dist-multi/harness.zip` exclui dados e credenciais.

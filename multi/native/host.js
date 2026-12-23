@@ -25,11 +25,11 @@ export function launch(volume, origin, path, isolate, onExit) {
   const host=new URL(origin).host
   const publicURL=origin+path
   const [file,...args]=isolate(volume,[process.execPath,'--max-old-space-size=256',
-    '--max-semi-space-size=3','--optimize-for-size','--import',join(root,'multi/native/boot.js'),
+    '--max-semi-space-size=3','--optimize-for-size','--import',join(root,'login/return.js'),'--import',join(root,'multi/native/boot.js'),
     join(root,'node_modules/@deepseek-ai/dsh/lib/bin.js'),'web','--patch',join(root,'vertra.patch.yml'),
     '--no-open','--host','127.0.0.1','--port','0','--public-url',publicURL,'--trusted-host',host])
   const child=spawn(file,args,{detached:true,cwd:volume,stdio:['ignore','pipe','pipe'],
-    env:{ ...environment(volume,origin), HARNESS_PRIVATE_KEY:key }})
+    env:{ ...environment(volume,origin), HARNESS_PRIVATE_KEY:key, HARNESS_LOCAL_LOGIN:'1' }})
   // Never write DSH stderr or the login announcement to the application log.
   let code
   child.stderr.on('data',part=>{

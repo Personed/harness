@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conectar ao DeepSeek · Harness</title>
+<style nonce="%NONCE%">
+:root{font:16px/1.5 system-ui,sans-serif;color-scheme:dark;color:#eff5f4;background:#202326}
+*{box-sizing:border-box}
+body{margin:0}main{max-width:570px;margin:10vh auto;padding:24px}
+small,a{color:#9ce6d4}strong{color:#fff}
+h1{font-size:clamp(26px,5vw,36px);letter-spacing:-.04em;margin:14px 0}
+p,label{color:#c4cdce}
+button,input,.go{font:inherit;border-radius:10px;padding:11px 17px}
+button,.go{cursor:pointer;background:#a1e8d7;border:none;color:#152f2a;font-weight:600;text-decoration:none;display:inline-block}
+input{display:block;width:100%;border:1px solid #596367;background:#191d1f;margin:10px 0 20px}
+:focus-visible{outline:3px solid #94dbcb;outline-offset:3px}
+[hidden]{display:none!important}button:disabled{opacity:.6}footer{margin-top:26px;border-top:1px solid #394145;padding-top:18px}
+</style>
+<main>
+<small>HARNESS · MODELOS</small>
+<h1>Conectar ao DeepSeek</h1>
+<p id="status" role="status">A autorização abre no site oficial do DeepSeek. A senha fica com o provedor. O Harness guarda a autorização na sua conta.</p>
+<button id="start" type="button">Iniciar conexão</button>
+<section id="flow" hidden>
+<a class="go" id="go" target="_blank" rel="noopener noreferrer">Abrir DeepSeek em outra aba ↗</a>
+<p>Após autorizar, o navegador vai tentar abrir um endereço que começa com <strong>http://127.0.0.1</strong>. Mesmo que a página indique falha de conexão, copie o endereço completo da barra e cole aqui em até cinco minutos.</p>
+<label for="return">Endereço de retorno</label>
+<input id="return" type="password" spellcheck="false" autocomplete="off" maxlength="1800" placeholder="http://127.0.0.1…">
+<button id="finish" type="button">Concluir conexão</button>
+<p>Esse endereço é de uso único. Mantenha-o em sigilo.</p>
+</section>
+<footer><a href="../">Voltar ao Harness</a></footer>
+</main>
+<script nonce="%NONCE%">
+'use strict'
+const el=id=>document.getElementById(id)
+let socket
+const message=text=>{el('status').textContent=text}
+function clear() {
+  el('go').removeAttribute('href')
+  el('return').value=''
+  el('flow').hidden=true
+  if(socket){socket.onclose=socket.onmessage=null; socket.close(); socket=null}
+}
+function done(status){
+  clear()
+  el('start').disabled=false
+  el('start').hidden=status==='connected'
+  const messages={
+    connected:'Conta conectada. Volte ao Harness para selecionar o modelo.',
+    busy:'Há outra autorização em andamento. Conclua a tentativa anterior ou aguarde a expiração.',
+    expired:'A autorização expirou. Inicie uma nova conexão.',
+    memory:'Feche uma tarefa em execução para liberar memória e tente novamente.',
+  }
+  message(messages[status]||'Não foi possível concluir o login. Tente novamente ou configure uma chave de API em Modelos.')
+}
+el('start').onclick=async()=>{
+  el('start').disabled=true
+  message('Preparando a autorização…')
+  try{
+    const path=location.pathname+'/session'
+    const ticket=await fetch(path,{method:'POST',cache:'no-store',signal:AbortSignal.timeout(10000)})
+    if(ticket.status!==204)return done(ticket.status===409?'busy':'failed')
+    socket=new WebSocket('wss://'+location.host+path)
+    socket.onclose=()=>done('closed')
+    socket.onmessage=({data})=>{
+      const {status,url}=JSON.parse(data)
+      if(status==='starting'||status==='launch')return
+      if(status==='authorize'){
+        const dest=URL.parse(url)
+        if(!dest||dest.origin!=='https://platform.deepseek.com'||dest.pathname!=='/dsh/authorize')return done('failed')
+        el('go').href=dest.href
+        el('start').hidden=true
+        el('flow').hidden=false
+        el('finish').disabled=false
+        return message('Autorize o Harness na página do DeepSeek e volte a esta aba.')
+      }
+      if(status==='invalid'){
+        el('finish').disabled=false
+        return message('O endereço não confere com esta solicitação. Confira a aba e copie o endereço completo.')
+      }
+      if(status==='finishing')return message('Confirmando a autorização…')
+      done(status)
+    }
+  }catch{done('failed')}
+}
+el('finish').onclick=()=>{
+  if(socket?.readyState!==WebSocket.OPEN)return done('closed')
+  el('finish').disabled=true
+  socket.send(JSON.stringify({type:'return',value:el('return').value.trim()}))
+  el('return').value=''
+}
+window.addEventListener('pagehide',clear)
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+</script>
+</html>

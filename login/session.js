@@ -74,6 +74,7 @@ export async function runSession({ account, issuer, loopback, launch, ws, signal
         send(ws, 'launch', { until })
         viewer = await launch({
           url: attempt.authorizeUrl, loopback, signal: stop.signal, end,
+          notify: (status,data)=>send(ws,status,data),
           frame(data) {
             if (!stop.signal.aborted && ws.readyState === 1 && ws.bufferedAmount < 160_000) ws.send(data)
           },

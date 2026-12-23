@@ -15,8 +15,7 @@
     "pack:vertra": "node multi/pack.js",
     "test:login": "node --test --test-concurrency=1 test/login.test.js test/ui.test.js test/web.test.js",
     "test:memory": "node test/memory.js",
-    "typecheck": "tsc -p tsconfig.json",
-    "build:web": "node multi/build.js"
+    "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "@deepseek-ai/dsh": "0.3.0-rc.4",
@@ -27,7 +26,9 @@
     "esbuild": "0.28.2",
     "fflate": "0.8.4",
     "httpxy": "0.5.6",
+    "koffi": "3.1.1",
     "lucide-react": "1.94.0",
+    "node-pty": "1.2.0-beta.15",
     "patch-package": "8.0.1",
     "puppeteer-core": "26.3.0",
     "react": "19.3.1",
@@ -52,9 +53,6 @@
     "esbuild@0.28.2": true
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-experimental-webworker-packer": "0.3.0-rc.4",
-    "@deepseek-ai/dsh-experimental-webworker-runtime": "0.3.0-rc.4",
-    "@earendil-works/pi-ai": "1.11.0",
     "@types/react": "19.3.2",
     "@types/react-dom": "19.3.0",
     "typescript": "6.0.3"

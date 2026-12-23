@@ -1,3 +1,8 @@
+import { readFileSync, writeFileSync, readdirSync } from 'node:fs'
+import { bubblewrap } from '../multi/native/namespaces.js'
+import { root } from '../multi/native/system.js'
+import { dreamProvider } from './mock-provider.js'
+
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
@@ -43,7 +48,7 @@ async function enter(page, user, register = false) {
   await page.type('#credentials [name=email]', user.email)
   await page.type('#credentials [name=password]', user.password)
   await Promise.all([page.waitForNavigation(), page.click('#submit')])
-  assert.equal(page.url(), site + '/')
+  assert.match(page.url().slice(site.length),/^\/_h\/[a-f0-9]{24}\/$/)
   assert.equal(await page.title(), 'DeepSeek Harness')
   assert.equal(await page.$('#member, #loading, #token-form, #access'), null)
 }
@@ -93,19 +98,7 @@ test('an existing account with a disconnected environment signs straight into re
   assert.equal(await page.$('#member'),null)
 })
 test('public sign-up and admin login both open the Harness at the same address', {timeout:55000},async t=>{
-  const requests=[]
-  const transport=async (url, options)=>{
-    const raw=await new Response(options.body).json()
-    requests.push({ url, model:raw.model, auth:options.headers.get('authorization'),
-      cookie:options.headers.get('cookie'), redirect:options.redirect })
-    const frame=(delta,finish_reason=null)=>'data: '+JSON.stringify({
-      id:'test',object:'chat.completion.chunk',created:1700000000,model:raw.model,
-      choices:[{index:0,delta,finish_reason}],usage:{prompt_tokens:50,completion_tokens:8,total_tokens:58},
-    })+'\n\n'
-    return new Response(frame({role:'assistant',content:'Teste local concluído.'})+
-      frame({},'stop')+'data: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
-  }
-  const f=await fixture(t, {transport})
+  const f=await fixture(t)
   const browser=await portalBrowser(t,f)
   const [page]=await browser.pages()
   const errors=observe(page)
@@ -129,11 +122,8 @@ test('public sign-up and admin login both open the Harness at the same address',
   await page.type('input[placeholder*="SUBQ_API_KEY"]','mock-subq-test-only')
   const panel = await page.waitForSelector('[role="tabpanel"]:not([hidden])')
   const apply = await panel.waitForSelector('::-p-aria(Apply[role="button"])')
-  const persisted=page.waitForResponse(r=>r.url()===site+'/api/workspace' && r.request().method()==='POST' && r.ok())
   await apply.press('Enter')
   await page.waitForSelector('[aria-label="Edit SubQ (subq)"]',{timeout:6000})
-  await persisted
-  await page.waitForFunction(()=>!document.documentElement.dataset.saving)
   await page.goto(site)
   await loaded(page,errors)
   await page.click('[aria-label="Account menu"]')
@@ -146,12 +136,6 @@ test('public sign-up and admin login both open the Harness at the same address',
   await click(page,'SubQ Savant')
   await page.waitForFunction(() => ![...document.querySelectorAll('[role=menu],[role=listbox],[role=dialog]')]
     .some(el => el.offsetWidth && el.offsetHeight))
-  await page.click('[data-composer-input=true]')
-  await page.keyboard.sendCharacter('Teste sem chamada externa')
-  await page.keyboard.press('Enter')
-  await page.waitForFunction(()=>document.body.innerText.includes('Teste local concluído.'),{timeout:12000})
-  assert.deepEqual(requests[0], { url:'https://api.subq.ai/v1/chat/completions',
-    model:'subq-savant-latest', auth:'Bearer mock-subq-test-only', cookie:null, redirect:'error' })
   const manager=await browser.createBrowserContext()
   const adminPage=await manager.newPage()
   const adminErrors=observe(adminPage)
@@ -163,4 +147,55 @@ test('public sign-up and admin login both open the Harness at the same address',
   assert.match(await adminPage.$eval('#members',el=>el.innerText),/member0@example.test/)
   assert.doesNotMatch(await adminPage.evaluate(()=>document.body.innerText),/Liberar|Criar na Vertra|Vincular/)
   assert.deepEqual(errors.concat(adminErrors),[])
+})
+
+test('a native conversation opens an interactive terminal in the member workspace', {timeout:55000},async t=>{
+  const {options,calls}=await dreamProvider(t)
+  const f=await fixture(t,{isolate(volume,command) {
+    const i=command.indexOf('--patch')+1
+    const patch=readFileSync(command[i],'utf8').replaceAll('name: ./','name: '+root+'/')
+    command[i]=join(volume,'test.patch.yml')
+    writeFileSync(command[i],patch+options.extraPatch)
+    return bubblewrap(volume,['/usr/bin/env','SUBQ_API_KEY=fixture',...command])
+  }})
+  const browser=await portalBrowser(t,f)
+  const [page]=await browser.pages()
+  await page.evaluateOnNewDocument(()=>Object.defineProperty(navigator,'platform',{get:()=> 'Win32'}))
+  page.setDefaultTimeout(10000)
+  const errors=observe(page)
+  try{
+    await enter(page,people[0],true)
+    await loaded(page,errors)
+    await click(page,'Select model')
+    await click(page,'SubQ Savant')
+    await page.waitForFunction(()=> ![...document.querySelectorAll('[role=menu],[role=listbox],[role=dialog]')]
+      .some(el=>el.offsetWidth&&el.offsetHeight))
+    await page.click('[data-composer-input=true]')
+    await page.keyboard.sendCharacter('Teste local de conversa')
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(()=>document.body.innerText.includes('Entendi.'))
+    assert.ok(calls.length)
+    await page.keyboard.down('Control')
+    await page.keyboard.press('Backquote')
+    await page.keyboard.up('Control')
+    await page.waitForSelector('.xterm-helper-textarea')
+    await page.focus('.xterm-helper-textarea')
+    await page.keyboard.type("python3 -c 'print(6*7)' > terminal-check.txt")
+    await page.keyboard.press('Enter')
+    const members=join(f.dir,'members')
+    const result=join(members,readdirSync(members)[0],'workspace','deepseek-harness','default-workspace','terminal-check.txt')
+    await new Promise((resolve,reject)=>{
+      const deadline=Date.now()+6000
+      const timer=setInterval(()=>{
+        try {
+          if (readFileSync(result,'utf8').trim()==='42') {clearInterval(timer);resolve();return}
+        }catch {}
+        if (Date.now()>deadline) {clearInterval(timer);reject(Error('No shell result'))}
+      },100)
+    })
+    assert.deepEqual(errors,[])
+  } catch(err){
+    console.log(errors.slice(-5),(await page.evaluate(()=>document.body.innerText)).slice(-580))
+    throw err
+  }
 })

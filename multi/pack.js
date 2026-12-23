@@ -14,7 +14,7 @@ const names = execFileSync('git', ['ls-files', '-z', '--', 'index.js', 'package.
 for (const name of names) {
   if (/^\.|\/\./.test(name) && name !== '.npmrc') continue
   const data = readFileSync(join(root, name))
-  files[name] = name.endsWith('.bundle') ? [data, {level:0}] : data
+  files[name] = data
 }
 if (!files['multi/native/system.js'] || !files['package-lock.json']) throw Error('Missing runtime or lockfile')
 mkdirSync(out, {recursive:true})

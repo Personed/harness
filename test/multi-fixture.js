@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createProxyServer } from 'httpxy'
+import { bubblewrap } from '../multi/native/namespaces.js'
 import { portal } from '../multi/portal.js'
 
 export const site = 'https://portal.example.test'
@@ -46,7 +47,7 @@ export async function fixture(t, options = {}) {
   const portalDir = join(dir,'account-data')
   let service, port
   async function start() {
-    service = await portal({ origin:site, env, dir:portalDir, transport:options.transport })
+    service = await portal({ origin:site, env, dir:portalDir, isolate:options.isolate || bubblewrap })
     port = await listen(service.server)
     hosts.set(site,port)
   }

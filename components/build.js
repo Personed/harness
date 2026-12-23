@@ -13,6 +13,19 @@ await writeFile(join(ui, 'layout.module.css'), layout.build([]))
 const result = await build({
   alias: { '@/components/ui': ui },
   entryPoints: [join(dir, 'src/client/index.ts')],
+  plugins: [{
+    name: 'direct-entry',
+    setup(builder) {
+      builder.onLoad({filter:/index\.ts$/}, async ({path}) => {
+        if (path !== join(dir,'src/client/index.ts')) return
+        const source = await readFile(path,'utf8')
+        const before = "const nativeShell = 'dshDesktop' in globalThis"
+        if (!source.includes(before)) throw Error('Review the DSH onboarding component')
+        // Hosted users already signed in. Keep the provider controls in Settings.
+        return {loader:'ts',contents: source.replace(before,before+" || location.pathname.startsWith('/_h/')")}
+      })
+    },
+  }],
   outdir: join(dir, 'lib'),
   write: false,
   bundle: true,

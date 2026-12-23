@@ -2,17 +2,18 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { accounts, limiter, normalize, sid, ttl } from './store.js'
 import { body, checkHost, closeServer, cookie, digest, fail, integer, issue, json, secure, serverFor } from './common.js'
-import { web, workspace } from './web.js'
+import { gateway, mount } from './native/gateway.js'
+import { landlock } from './native/system.js'
 
 const assets = new Map([['/', 'index.html', 'text/html'], ['/portal.js', 'portal.js', 'text/javascript'],
   ['/portal.css', 'portal.css', 'text/css']].map(([route, path, type]) =>
   [route, [readFileSync(new URL('public/' + path, import.meta.url)), type + '; charset=utf-8']]))
 assets.set('/account', assets.get('/'))
 
-export async function portal({ origin, env, transport, dir = resolve('data/portal') }) {
+export async function portal({ origin, env, isolate = landlock, dir = resolve('data/portal') }) {
   const maxUsers = integer(env.MULTI_ACCOUNT_LIMIT, 250, 1, 2000)
   const db = await accounts(dir, env)
-  const storage = workspace(db, transport)
+  const native = gateway({origin,db,dir,isolate})
   const rate = limiter()
   function state(me) {
     const result = { registration: db.regs() }
@@ -50,13 +51,17 @@ export async function portal({ origin, env, transport, dir = resolve('data/porta
     const { url, method } = req
     const me = db.session(cookie(req, sid))
     const path = url.split('?')[0]
-    if (method === 'GET' && !path.startsWith('/api/')) {
-      if (path === '/' && me) return web(req, res, me, path)
-      const asset = assets.get(path)
-      if (!asset) {
-        secure(req, origin)
-        return web(req, res, me, path)
-      }
+    if (path.startsWith('/_h/')) {
+      secure(req,origin)
+      if (!me && method==='GET' && /^\/_h\/[a-f0-9]{24}\/$/.test(path))
+        return res.writeHead(303,{Location:'/'}).end()
+      return native.forward(req,res,me)
+    }
+    if (!path.startsWith('/api/')) {
+      if (method!=='GET') fail(404)
+      if (path==='/' && me) return res.writeHead(303,{Location:mount(me.id)}).end()
+      const asset=assets.get(path)
+      if (!asset) fail(404)
       res.setHeader('Content-Security-Policy', "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; " +
         "script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; form-action 'self'")
       res.setHeader('Cross-Origin-Opener-Policy', 'same-origin')
@@ -65,10 +70,6 @@ export async function portal({ origin, env, transport, dir = resolve('data/porta
     }
     secure(req, origin)
     if (url === '/api/state' && method === 'GET') return json(res, state(me))
-    if (url === '/api/workspace' || url === '/api/session' || url.startsWith('/api/model/')) {
-      if (me) rate('storage:' + me.id, 240, 60_000)
-      return storage(req, res, me)
-    }
     const data = await body(req)
     if (url === '/api/login' || url === '/api/register') {
       const register = url === '/api/register'
@@ -78,6 +79,7 @@ export async function portal({ origin, env, transport, dir = resolve('data/porta
       const token = await db.authenticate(data, register, maxUsers)
       if (me) db.run('DELETE FROM sessions WHERE hash=?', me.hash)
       res.setHeader('Clear-Site-Data', '"cache", "storage"')
+      native.sweep()
       issue(res, sid, token, ttl)
       return json(res, { ok: true })
     }
@@ -85,6 +87,7 @@ export async function portal({ origin, env, transport, dir = resolve('data/porta
     rate('api:' + me.id, 90, 60_000)
     if (url === '/api/logout') {
       db.run('DELETE FROM sessions WHERE hash=?', me.hash)
+      native.sweep()
       issue(res, sid, '', 0)
       res.setHeader('Clear-Site-Data', '"cache", "storage"')
       return json(res, { ok: true })
@@ -92,15 +95,29 @@ export async function portal({ origin, env, transport, dir = resolve('data/porta
     if (url === '/api/password') {
       rate('change:' + me.id, 6, 300_000)
       const token = await db.changePassword(me, data)
+      native.sweep()
       issue(res, sid, token, ttl)
       return json(res, { ok: true })
     }
-    if (url === '/api/admin') return json(res, adminAction(me, data))
+    if (url === '/api/admin') {
+      const result = adminAction(me, data)
+      native.sweep()
+      return json(res, result)
+    }
     fail(404)
   })
-  server.on('upgrade', (_,socket) => socket.destroy())
+  server.on('upgrade', async (req,socket,head) => {
+    socket.on('error',()=>socket.destroy())
+    try {
+      checkHost(req,origin,true)
+      if (req.headers.origin!==origin || req.headers.upgrade?.toLowerCase()!=='websocket') fail(403)
+      await native.forward(req,socket,db.session(cookie(req,sid)),head)
+    } catch {
+      if (!socket.destroyed) socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+    }
+  })
   return { server, async close() {
-    await closeServer(server)
+    await Promise.all([native.close(),closeServer(server)])
     await db.close()
   } }
 }

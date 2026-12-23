@@ -33,8 +33,16 @@ const path = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-client-ui-setti
 const before = await readFile(path, 'utf8')
 const marker = 'async start(){publish({...snapshot,loginVisible:true,loginFailed:false});'
 const hook = 'async start(){if(!desktop&&window.location.protocol==="https:"){const tab=window.open("about:blank","_blank");if(tab){tab.opener=null;tab.location.replace("/_vertra/deepseek")}else window.location.assign("/_vertra/deepseek");return}publish({...snapshot,loginVisible:true,loginFailed:false});'
-if (!before.includes(hook)) {
-  if (before.split(marker).length !== 2) throw new Error('Review DSH account UI before upgrading')
-  await writeFile(path, before.replace(marker, hook))
+const menu = '{id:`contact`,label:t(`contactUs`)'
+const select = 'else if(id===`contact`){setOpen(false);contactUs()}'
+const personal = '...location.pathname.startsWith("/_h/")?[{id:"portal-account",label:document.documentElement.lang.startsWith("pt")?"Minha conta do Harness":"Harness account",icon:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconUserOutlineRegular,{size:14})}]:[],'
+const account = 'else if(id==="portal-account"){setOpen(false);window.location.assign("/account")}'
+const localHook = hook.replaceAll('"/_vertra/deepseek"', 'new URL("./_vertra/deepseek", document.baseURI).href')
+let after = before.replace(hook, localHook)
+for (const [from,to] of [[marker,localHook],[menu,personal+menu],[select,account+select]]) {
+  if (after.includes(to)) continue
+  if (after.split(from).length !== 2) throw new Error('Review DSH account UI before upgrading')
+  after = after.replace(from,to)
 }
+if (after !== before) await writeFile(path, after)
 if (process.platform === 'linux' && process.arch === 'x64') await installBrowser()

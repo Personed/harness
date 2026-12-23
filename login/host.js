@@ -4,10 +4,12 @@ import { readFileSync } from 'node:fs'
 import { WebSocketServer } from 'ws'
 import { limitMs, platform, route } from './paths.js'
 import { runSession } from './session.js'
+import { localLogin } from './return.js'
 import { launchViewer } from './viewer.js'
 
 export const inject = ['webServer', 'deepseekAccount']
 const html = readFileSync(new URL('viewer.html', import.meta.url), 'utf8')
+const local = readFileSync(new URL('local.html', import.meta.url), 'utf8')
 const client = readFileSync(new URL('client.js', import.meta.url), 'utf8')
 const sessionPath = route + '/session'
 const ticketName = '__Secure-vertra-viewer'
@@ -57,7 +59,7 @@ export function install(ctx, { origin, issuer, launch, timeout = limitMs }) {
         "img-src blob:", "connect-src 'self' wss://" + req.headers.host,
       ].join('; '))
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-      res.end(html.replaceAll('%NONCE%', nonce).replace('%SCRIPT%', () => client))
+      res.end((launch===localLogin ? local : html).replaceAll('%NONCE%', nonce).replace('%SCRIPT%', () => client))
     },
   })
 
@@ -118,5 +120,5 @@ export function install(ctx, { origin, issuer, launch, timeout = limitMs }) {
 
 export function apply(ctx) {
   const origin = new URL(process.env.DSH_PUBLIC_URL).origin
-  install(ctx, { origin, issuer: platform, launch: launchViewer })
+  install(ctx, { origin, issuer: platform, launch: process.env.HARNESS_LOCAL_LOGIN==='1' ? localLogin : launchViewer })
 }
