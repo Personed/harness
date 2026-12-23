@@ -5,6 +5,7 @@ import { Engine } from '../dreaming/engine.js'
 import { action, dayMs, fresh, storage } from '../dreaming/policy.js'
 import { parseAnswer, recall } from '../dreaming/memory.js'
 import { catalog, ordered } from '../dreaming/router.js'
+import { embeddingConfig, similarity } from '../dreaming/semantic.js'
 
 const fast = { provider: 'nvidia', model: 'small', rate: 0.2 }
 const deep = { provider: 'subq', model: 'savant', rate: 1.5 }
@@ -327,4 +328,86 @@ test('a session archived while preparing the provider never reaches the model', 
   assert.equal(result.journal[0].status, 'missing')
   assert.equal(f.calls.length, 0)
   assert.deepEqual(result.memories, [])
+})
+
+test('a private session loses derived memories, stops collection and receives no context after restart', async () => {
+  const f = fixture()
+  f.turn()
+  const [{ id }] = (await f.send('run')).memories
+  await f.send('memory', { id, op: 'approve' })
+  assert.match(f.context(), /pnpm/)
+  await assert.rejects(f.send('private', { session: 'outside' }), /missing/)
+  const state = await f.send('private', { session: 'session' })
+  assert.deepEqual(state.memories, [])
+  assert.deepEqual(state.journal[0].sources, [])
+  assert.equal(f.context(), '')
+  f.turn('More testing preferences.')
+  const engine = new Engine(f.ctx, f.table, f.now)
+  const after = await engine.request({ action: 'run', workspace: 'project', version: state.version })
+  assert.deepEqual(after.privateIds, ['session'])
+  assert.equal(after.journal[0].status, 'empty')
+  assert.equal(f.calls.length, 1)
+  assert.equal(f.log.events.length, 4)
+})
+
+test('sharing requires approval, matching routes, destination consent and local precedence', async () => {
+  const f = fixture()
+  const source = { id: 'source', sessionIds: ['origin'] }
+  f.ctx.workspaceRegistry.list = () => [source, f.project]
+  f.turn()
+  const [{ id }] = (await f.send('run')).memories
+  await assert.rejects(f.send('memory', { op: 'share', id }), /invalid/)
+  await f.send('memory', { op: 'approve', id })
+  const shared = await f.send('memory', { op: 'share', id })
+  shared.memories[0].sources[0].session = 'origin'
+  shared.memories[0].text = 'Use the remote test preference.'
+  shared.config.routes = [deep]
+  f.records.set(source.id, shared)
+  await f.send('memory', { op: 'edit', id, text: 'Use local tests.' })
+  assert.equal(f.read().memories[0].shared, undefined)
+  assert.equal(f.context(deep), '')
+  await f.send('save', { config: { ...f.read().config, receiveShared: true } })
+  assert.equal(f.context(fast), '')
+  assert.match(f.context(deep), /remote test/)
+  shared.privateIds = ['origin']
+  assert.equal(f.context(deep), '')
+  shared.privateIds = []
+  await f.send('memory', { op: 'approve', id })
+  assert.match(f.context(deep), /local tests/)
+  assert.doesNotMatch(f.context(deep), /remote test/)
+})
+
+test('only an explicit HTTPS search sends reviewed local facts and maps unordered embeddings by index', async () => {
+  const f = fixture()
+  const env = { HARNESS_EMBEDDING_URL: 'http://example.invalid/v1/embeddings',
+    HARNESS_EMBEDDING_MODEL: 'remote', HARNESS_EMBEDDING_KEY: 'example' }
+  assert.equal(embeddingConfig(env), undefined)
+  const config = embeddingConfig({ ...env, HARNESS_EMBEDDING_URL: 'https://example.invalid/v1/embeddings' })
+  assert.equal(config.host, 'example.invalid')
+  f.turn()
+  const [{ id }] = (await f.send('run')).memories
+  await f.send('memory', { op: 'approve', id })
+  const state = f.read()
+  const item = state.memories[0]
+  state.memories.push({ ...item, id: 'other', text: 'Use screenshots.' },
+    { ...item, text: 'pending', state: 'pending' }, { ...item, text: 'skill', kind: 'skill' },
+    { ...item, text: 'gone', sources: [{ session: 'outside' }] })
+  let count = 0
+  const query = (text, data) => similarity(f.ctx, state, f.project, text, new AbortController().signal, config,
+    async (url, init) => {
+      count++
+      assert.equal(url, config.url)
+      assert.equal(init.redirect, 'error')
+      assert.deepEqual(JSON.parse(init.body).input, ['testing', preference.text, 'Use screenshots.'])
+      return Response.json({ data })
+    })
+  await assert.rejects(query('password=test'), /invalid/)
+  assert.equal(count, 0)
+  const hits = await query('testing', [[0,1],[0,2],[1,0]].map((embedding, index) => ({ index, embedding })).reverse())
+  assert.deepEqual(hits, [{ id, score: 1 }, { id: 'other', score: 0 }])
+  await assert.rejects(query('testing', []), /embeddings/)
+  await assert.rejects(query('testing', [0,1,2].map(index => ({ index, embedding: [0,0] }))), /embeddings/)
+  state.config.enabled = false
+  await assert.rejects(query('testing'), /embeddings/)
+  assert.equal(count, 3)
 })

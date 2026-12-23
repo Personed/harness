@@ -34,14 +34,14 @@ O workspace padrão é criado em `data/workspace/deepseek-harness/default-worksp
 
 O catálogo do SubQ oferece Savant, Savant 1.4 e Savant 1.5. A conta do provedor determina quais modelos podem responder. Perfis personalizados chamados `subq` com protocolo explícito e outro endereço continuam independentes.
 
-## Dreaming e memória por projeto
+## Dreaming 2.0 e memória por projeto
 
 O Dreaming começa desligado. Ele usa a conexão do Harness com os modelos remotos que você escolher. Não precisa de GPU, modelo local ou outra chave para o Dreaming.
 
 1. Abra **Configurações → Dreaming**, selecione o projeto e marque **Ativar Dreaming**. Adicione um ou mais modelos já configurados em **Modelos**. Confira os provedores e seus endereços antes de autorizar o envio de trechos do histórico.
 2. Escolha **Manual** para usar um único modelo. Em **Automático**, o primeiro recebe os lotes curtos e o segundo, se houver, recebe lotes a partir de 4.000 bytes. Em **Econômico**, informe a tarifa média de cada modelo em dólares por milhão de tokens. O Harness tenta primeiro a menor tarifa. Os dois últimos modos podem tentar outro modelo autorizado após falhas temporárias.
 3. Clique em **Salvar → Executar agora** ou habilite a execução diária. Por padrão, o agendamento espera até as 03h no fuso de São Paulo e 30 minutos de inatividade. O servidor precisa estar ligado. Cada execução analisa até 32 mensagens novas de turnos encerrados. Para continuar um histórico longo, execute novamente.
-4. Em **Memórias**, confira as origens, edite e aprove as sugestões que quiser guardar. Aprovar uma nova versão do mesmo assunto arquiva a anterior. Ideias de skills ficam apenas para consulta. Para incluir até cinco memórias aprovadas em novos turnos com os modelos autorizados, ative **Usar memórias aprovadas nas conversas** e salve.
+4. Em **Memórias**, confira as origens, edite e aprove as sugestões que quiser guardar. Aprovar uma nova versão do mesmo assunto arquiva a anterior. Você pode baixar uma ideia de skill aprovada como `SKILL.md` e revisar o arquivo antes de instalá-lo por conta própria. Para incluir até cinco memórias aprovadas em novos turnos com os modelos autorizados, ative **Usar memórias aprovadas nas conversas** e salve.
 5. Consulte **Diário** para conferir os modelos usados, as tentativas, as origens e o consumo. O limite inicial de 50.000 tokens por projeto reinicia à meia-noite UTC. Antes de cada chamada, o Harness reserva uma estimativa e ajusta o consumo se o provedor informar o uso. O custo estimado pode diferir da fatura.
 
 O modelo recebe texto das suas mensagens no projeto, sem anexos, respostas do assistente ou resultados de ferramentas. O filtro de credenciais pode deixar passar dados sensíveis. Mantenha o Dreaming desligado em projetos cujo histórico não possa sair do servidor.
@@ -49,6 +49,19 @@ O modelo recebe texto das suas mensagens no projeto, sem anexos, respostas do as
 Para interromper novas análises e a inclusão de memórias nas conversas, desmarque **Ativar Dreaming** e clique em **Salvar**. Se houver uma execução em andamento, cancele-a primeiro. O cancelamento não desfaz envios já feitos. As memórias ficam disponíveis para revisão e exclusão.
 
 Preserve `data/dsh/` nas atualizações. A janela inicial de 30 dias limita a leitura do histórico, as sugestões pendentes, os itens arquivados e o diário de até 50 execuções. Memórias aprovadas ficam até você removê-las ou arquivá-las. Excluir uma memória preserva as conversas originais e os trechos que já entraram no contexto, inclusive se você trocar de modelo.
+
+Abra **Memórias** pela barra lateral ou abaixo do editor. O relatório das últimas 24 horas usa o diário salvo. Filtre por projeto, assunto ou estado. Em **Privacidade**, marcar uma conversa como privada exclui suas memórias derivadas e impede novos usos dessa conversa pelo Dreaming no projeto. A escolha é permanente.
+
+Só compartilhe preferências aprovadas que possam sair do projeto. O projeto de destino precisa aceitar preferências compartilhadas e habilitar a inclusão de memórias nas conversas. Os dois projetos precisam estar ativos no Dreaming e autorizar o mesmo provedor e modelo. Uma memória local sobre o mesmo assunto tem prioridade. Editar a preferência suspende seu compartilhamento.
+
+A busca por texto funciona sem serviço adicional. Para buscar por significado, defina nas variáveis de ambiente da Vertra o endereço HTTPS completo de uma API de embeddings compatível com OpenAI em `HARNESS_EMBEDDING_URL`, o modelo em `HARNESS_EMBEDDING_MODEL` e a chave em `HARNESS_EMBEDDING_KEY`. Reinicie o app. A cada confirmação, o serviço recebe a consulta e os textos aprovados elegíveis do projeto, exceto skills. A cobrança é separada do limite diário. Os vetores são descartados após a consulta.
+
+## GitHub e tarefas em paralelo
+
+1. Abra **GitHub** e informe `dono/repositório` ou uma URL do GitHub.com. O acesso público permite consultas sem token. Para listar seus repositórios, acessar projetos privados ou publicar, defina `HARNESS_GITHUB_TOKEN` nos segredos de ambiente da Vertra e reinicie o app. Use uma instalação pessoal confiável. Processos do servidor podem ler variáveis de ambiente.
+2. Limite o token aos repositórios de trabalho. Conceda leitura de conteúdo, issues, pull requests e Actions conforme necessário. A escrita de conteúdo permite enviar commits. A escrita de pull requests permite criar PRs. Nunca cole o token no chat, no campo de repositório ou no código.
+3. Abra uma issue ou uma execução do Actions com falha. Revise o conteúdo externo antes de enviar o rascunho ao modelo. Para criar uma cópia de trabalho, o contêiner precisa do executável Git. Escolha a branch de origem e um novo nome de branch. Cada pasta fica em `data/workspace/github/` e compartilha os objetos do repositório. Preserve a pasta inteira nas atualizações. Use somente repositórios confiáveis.
+4. Revise e faça os commits no terminal ou com o agente. Em **GitHub**, confira o estado da cópia de trabalho. Só é possível enviar uma branch limpa, com o commit conferido. O botão bloqueia a branch padrão, `main`, `master` e `vertra`. Em **Nova PR**, compare duas branches já publicadas, confira o diff e edite o texto em português. A opção de rascunho começa ligada. O envio de commits e a criação da PR têm confirmações separadas. O merge fica no GitHub.
 
 ## Entrar com a conta DeepSeek
 
