@@ -24,7 +24,7 @@ O workspace padrão é criado em `data/workspace/deepseek-harness/default-worksp
 ## Entrar com a conta DeepSeek
 
 1. Use um navegador com teclado e entre no Harness com o token privado acima. Pause tarefas pesadas enquanto autoriza a conta.
-2. Na configuração inicial, clique em **Continue → Sign in**. Se já concluiu a configuração, acesse o caminho `/_vertra/deepseek` **no seu domínio HTTPS**.
+2. Na primeira tela, cole o token e clique em **Entrar com DeepSeek**. Se chegar por um link externo, clique antes em **Abrir o Harness**. O botão **Abrir apenas o Harness** mantém o acesso normal ao aplicativo. Se o navegador já estiver conectado, use **Sign in** nas configurações da conta ou acesse `/_vertra/deepseek` no seu domínio HTTPS.
 3. Leia o aviso e clique em **Abrir navegador temporário**. Confirme o domínio do DeepSeek exibido acima da tela. Clique dentro da página para digitar e autorize o Harness na página oficial.
 4. Aguarde **Conta conectada**. Volte ao Harness e selecione um modelo da conta. A autorização permanece no armazenamento do Harness em `data/dsh/`. Preserve essa pasta em atualizações e use a opção de sair da conta para desconectá-la.
 

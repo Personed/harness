@@ -11,6 +11,7 @@
     "start": "node index.js",
     "test": "node --test --test-concurrency=1 test/*.test.js",
     "postinstall": "patch-package --error-on-fail && node login/install.js",
+    "test:login": "node --test --test-concurrency=1 test/login.test.js test/ui.test.js test/web.test.js",
     "test:memory": "node test/memory.js"
   },
   "dependencies": {

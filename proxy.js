@@ -33,6 +33,29 @@ function allowed(req, config) {
     && req.url.startsWith('/') && !req.url.startsWith('//')
 }
 
+// Harness refuses requests initiated by external sites. For a bare address
+// opened from a link, offer a static page with a deliberate same-site click.
+// Never forward that request, expose a session, or handle a token here.
+function externalEntry(req, res) {
+  if (req.method !== 'GET' || req.url !== '/' || req.headers['sec-fetch-site'] !== 'cross-site'
+    || req.headers['sec-fetch-mode'] !== 'navigate' || req.headers['sec-fetch-dest'] !== 'document') return false
+  res.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, no-store',
+    'Referrer-Policy': 'no-referrer', 'Cross-Origin-Opener-Policy': 'same-origin',
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  })
+  res.end(`<!doctype html><html lang="pt-BR"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>DeepSeek Harness</title>
+<style>:root{color-scheme:light dark;font:16px/1.55 system-ui,sans-serif}
+body{margin:0;display:grid;min-height:100dvh;place-items:center}main{max-width:390px;padding:24px}
+h1{font-size:24px}a{display:block;background:#3459db;color:#fff;border-radius:8px;text-align:center;
+padding:12px;text-decoration:none;font-weight:600}</style>
+<main><h1>DeepSeek Harness</h1><p>Você abriu um link externo. Continue nesta aba para acessar o servidor.</p>
+<p>Na tela de acesso, cole o token do Harness e escolha <strong>Entrar com DeepSeek</strong>.</p>
+<a href="/">Abrir o Harness</a></main></html>`)
+  return true
+}
+
 function checkBackend(host, res) {
   // Vertra may probe by IP. Do not pass its headers, credentials or path to DSH.
   const probe = get(backend, {
@@ -75,6 +98,7 @@ export function createGateway(config) {
       return
     }
     if (!allowed(req, config)) return res.writeHead(403).end()
+    if (externalEntry(req, res)) return
     proxy.web(req, res).catch(() => {
       if (res.headersSent) res.destroy()
       else res.writeHead(502).end('Harness unavailable\n')

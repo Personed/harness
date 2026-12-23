@@ -11,16 +11,21 @@ import puppeteer from 'puppeteer-core'
 import { localApp, origin, host, until } from './local-app.js'
 import { route, browserRoot } from '../login/paths.js'
 
+const panelHost = 'panel.example.invalid'
+
 /** Simulate Vertra's TLS edge, pinned to a throwaway key for this test only. */
 async function tlsEdge(app, t) {
   const keyPath = join(app.dir, 'test-key.pem')
   const cert = execFileSync('openssl', ['req', '-nodes', '-x509', '-newkey', 'ec',
     '-pkeyopt','ec_paramgen_curve:P-256','-days','1','-subj','/CN=' + host,
-    '-addext','subjectAltName=DNS:' + host, '-keyout', keyPath], {stdio:['ignore','pipe','ignore']})
+    '-addext','subjectAltName=DNS:' + host + ',DNS:' + panelHost, '-keyout', keyPath], {stdio:['ignore','pipe','ignore']})
   const der = new X509Certificate(cert).publicKey.export({ format: 'der', type: 'spki' })
   const pin = createHash('sha256').update(der).digest('base64')
   const proxy = createProxyServer({target:'http://127.0.0.1:' + app.port, xfwd:false})
   const server = createServer({cert, key:readFileSync(keyPath)}, (req,res) => {
+    if (req.headers.host === panelHost) {
+      return res.writeHead(200, { 'Content-Type': 'text/html' }).end('<a href="' + origin + '/">Open</a>')
+    }
     req.headers['x-forwarded-proto'] = 'https'
     proxy.web(req,res).catch(() => res.destroy())
   })
@@ -31,23 +36,76 @@ async function tlsEdge(app, t) {
   server.listen(0,'127.0.0.1')
   await once(server, 'listening')
   t.after(() => { server.close(); server.closeAllConnections() })
-  return ['--host-resolver-rules=MAP ' + host + ':443 127.0.0.1:' + server.address().port,
+  const map = name => 'MAP ' + name + ':443 127.0.0.1:' + server.address().port
+  return ['--host-resolver-rules=' + [host, panelHost].map(map).join(', '),
     '--ignore-certificate-errors-spki-list=' + pin]
 }
 
-test('from HTTPS Sign in to the temporary tab, local approval and the model catalog', { timeout: 60000 }, async t => {
+async function openApp(t) {
   const app = await localApp(t)
-  app.setMode('keyboard')
   const flags = await tlsEdge(app,t)
   const browser = await puppeteer.launch({ executablePath: join(browserRoot, 'chromium'),
     env: { HOME: app.dir, PATH:process.env.PATH }, headless:'shell',pipe:true, defaultViewport:{ width:1200,height:890 },
     args:[...flags,'--disable-gpu','--disable-dev-shm-usage','--disable-webgl'] })
   t.after(() => browser.close())
   const [page] = await browser.pages()
-  const result = await page.goto(origin + '/?token=' + app.token, {waitUntil:'domcontentloaded'}).catch(e => {
-    throw Error('Test edge ' + (e.message.match(/net::[A-Z_]+/)?.[0] ?? 'unavailable'))
+  return { app, browser, page }
+}
+
+test('first screen offers DeepSeek but the private viewer still requires host authentication', { timeout: 50000 }, async t => {
+  const { app, page } = await openApp(t)
+  await page.evaluateOnNewDocument(() => {
+    Object.defineProperty(navigator, 'languages', { get: () => ['pt-BR', 'en'] })
   })
-  assert.equal(result.status(), 200)
+  await page.setViewport({ width: 375, height: 740 })
+  await page.goto('https://' + panelHost, { waitUntil: 'domcontentloaded' })
+  const followLink = async () => (await Promise.all([
+    page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 8000 }),
+    page.click('a'),
+  ]))[0]
+  assert.equal((await followLink()).status(), 200)
+  assert.equal(await page.$eval('a', el => el.innerText), 'Abrir o Harness')
+  const first = await followLink()
+  assert.equal(first.status(), 401)
+  assert.equal(await page.$eval('#vertra-sign-in', el => el.innerText), 'Entrar com DeepSeek')
+  assert.ok(await page.$eval('#vertra-sign-in', el => {
+    const bounds = el.getBoundingClientRect()
+    return bounds.top >= 0 && bounds.bottom < innerHeight && bounds.left >= 0 && bounds.right <= innerWidth
+  }))
+  assert.match(await page.$eval('#token-hint', el => el.innerText), /login\.txt/)
+  await page.click('#vertra-sign-in')
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'token')
+  await page.type('#token', 'a'.repeat(43))
+  await page.click('#vertra-sign-in')
+  await page.waitForSelector('#token[aria-invalid="true"]', { timeout: 6000 })
+  assert.equal(app.counts.init, 0)
+  assert.equal(page.url(), origin + '/')
+  await page.$eval('#token', el => el.select())
+  await page.keyboard.press('Backspace')
+  assert.equal(await page.$eval('#token', el => el.value.length), 0)
+  await page.type('#token', app.token)
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 9000 }),
+    page.click('#vertra-sign-in'),
+  ])
+  assert.equal(page.url(), origin + route)
+  assert.equal(await page.$eval('#start', el => el.innerText), 'Abrir navegador temporário')
+  assert.equal(app.counts.init, 0)
+  assert.deepEqual(app.profiles(), [])
+  assert.ok(!app.output.includes(app.token))
+})
+
+test('the Harness-only button retains HTTPS Sign in, local approval and the model catalog', { timeout: 60000 }, async t => {
+  const { app, browser, page } = await openApp(t)
+  app.setMode('keyboard')
+  const entry = await page.goto(origin, { waitUntil: 'domcontentloaded' })
+  assert.equal(entry.status(), 401)
+  await page.type('#token', app.token)
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 9000 }),
+    page.click('#token-submit'),
+  ])
+  assert.equal(page.url(), origin + '/')
   async function click(text) {
     await page.waitForFunction(text => [...document.querySelectorAll('button')].some(b =>
       b.innerText.trim() === text && !b.disabled),{timeout:12000},text)
