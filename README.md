@@ -2,7 +2,7 @@
 
 Esta branch empacota a interface Web do [DeepSeek Harness](https://github.com/Personed/harness/tree/master) para uso individual. O npm instala a distribuição pronta [`@deepseek-ai/dsh@0.3.0-rc.4`](https://www.npmjs.com/package/@deepseek-ai/dsh/v/0.3.0-rc.4). A Vertra executa o servidor e as ferramentas do agente. Você pode entrar com a **conta DeepSeek**, diretamente pelo navegador, sem definir `DEEPSEEK_API_KEY` nem instalar um auxiliar no computador. O acesso aos modelos depende das permissões, do saldo e das condições da sua conta.
 
-A branch `vertra` contém a implantação, a extensão de login web e os testes. Mantenha o desenvolvimento na `master` e evite mesclar esta branch de volta nela. Alterações na `master` só entram no serviço ao trocar o pacote instalado por uma distribuição que as inclua.
+A branch `vertra` contém a implantação, a extensão de login web e os testes. Mantenha o desenvolvimento na `master` e evite mesclar esta branch de volta nela. A instalação aplica os patches versionados desta branch à distribuição do npm. As demais alterações da `master` só chegam ao serviço quando o pacote instalado as inclui.
 
 ## Publicar pelo GitHub
 
@@ -20,6 +20,19 @@ Abra **Arquivos → data → login.txt** no painel privado da aplicação. Copie
 A cada inicialização, o Harness gera um token novo. Os cookies assinados podem continuar válidos se os dados forem mantidos. Para encerrar um acesso já autorizado, revogue o dispositivo nas configurações de conexão remota. Se houver suspeita de exposição do token, reinicie a aplicação e revise os dispositivos.
 
 O workspace padrão é criado em `data/workspace/deepseek-harness/default-workspace` na primeira conexão. Para abrir outro projeto, coloque os arquivos em uma pasta dentro de `data/workspace/` e selecione-a no Harness. Esses diretórios ficam no servidor. O histórico, os perfis e as configurações ficam em `data/dsh/`.
+
+## Adicionar SubQ ou NVIDIA NIM
+
+1. Em **Configurações → Modelos → Adicionar provedor de modelo**, abra **Provedor de modelo terceirizado**.
+2. Abra **Provedor** e digite `subq` ou `nvidia` para ir direto ao nome. Confirme com **Enter** ou clique na opção. Um provedor já configurado aparece na lista de edição.
+3. Cole a chave do provedor no formulário e clique em **Aplicar**. Se a chave já estiver configurada como segredo na Vertra, deixe o campo vazio.
+
+| Provedor | Segredo | Endereço padrão |
+| --- | --- | --- |
+| SubQ | `SUBQ_API_KEY` | `https://api.subq.ai/v1` |
+| NVIDIA NIM | `NVIDIA_API_KEY` | `https://integrate.api.nvidia.com/v1` |
+
+O catálogo do SubQ oferece Savant, Savant 1.4 e Savant 1.5. A conta do provedor determina quais modelos podem responder. Perfis personalizados chamados `subq` com protocolo explícito e outro endereço continuam independentes.
 
 ## Entrar com a conta DeepSeek
 
@@ -60,12 +73,21 @@ Use Linux x64 com Node.js 26, OpenSSL, um usuário sem privilégios, sandbox do 
 
 ```sh
 npm ci
+npm run typecheck
 npm test
 npm run test:memory
 npm audit --omit=dev
 ```
 
 O teste de interface usa um segundo navegador para simular o computador do usuário. Ele cobre o acesso por HTTPS, o botão de login, a interação por WebSocket, o retorno local e a consulta de modelos. O teste de memória soma a PSS dos processos do servidor via `/proc` a cada 100 ms. O cliente e o provedor simulado ficam fora da medição. A PSS distribui a memória compartilhada proporcionalmente entre processos e pode diferir do consumo total registrado pela Vertra.
+
+### Seletor de provedores
+
+O pacote do npm inclui o código da interface do Harness. O `postinstall` aplica os patches do catálogo e do formulário. Em seguida, `components/build.js` compila o plugin de modelos com o React do próprio Harness. Ao atualizar a versão do npm, compare os dois pontos de entrada do adaptador com a `master` e remova os patches já incorporados.
+
+O diretório `components/ui` mantém o seletor e o controle Radix juntos no caminho configurado em `components.json`. O alias `@/` aponta para a raiz no `tsconfig.json`. O formulário usa o catálogo do servidor. Só o exemplo `demo.tsx` usa a lista fixa. O Tailwind compila `layout.css` sem aplicar estilos globais. O tema do Harness fornece as cores de `select.module.css`.
+
+O projeto já inclui as dependências. Para iniciar outro projeto React com TypeScript, use [o CLI do shadcn](https://ui.shadcn.com/docs/cli) com `npx shadcn@latest init` e `npx shadcn@latest add select`. Para o mesmo processamento de estilos, instale `tailwindcss`, `@radix-ui/react-select` e `lucide-react`. Mantenha a versão local de `select.tsx` neste projeto para preservar os menus do Harness.
 
 O script `login/install.js` adapta o botão de login do pacote web e interrompe a instalação se o trecho esperado mudar. O lockfile fixa a árvore de dependências. Os overrides atualizam MCP, fflate e tar. O patch versionado adapta a leitura de arquivos de skills à API de streams do tar 8, mantendo as verificações de caminho, tipo, duplicidade, tamanho e licença. Revise o patch e os scripts de instalação autorizados ao trocar a versão do Harness.
 

@@ -1,0 +1,283 @@
+diff --git a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/catalog-providers.js b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/catalog-providers.js
+new file mode 100644
+index 0000000..9ce618c
+--- /dev/null
++++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/catalog-providers.js
+@@ -0,0 +1,64 @@
++import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
++import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
++const NO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
++const SUBQ_BASE_URL = "https://api.subq.ai/v1";
++const SUBQ_KEY = "SUBQ_API_KEY";
++function defaultProviderName(provider) {
++  if (provider === "nvidia") return "NVIDIA NIM";
++  if (provider === "subq") return "SubQ";
++  return provider;
++}
++function subqProvider() {
++  const models = [
++    { id: "subq-savant-latest", name: "SubQ Savant" },
++    { id: "subq-savant-1.4", name: "SubQ Savant 1.4" },
++    { id: "subq-savant-1.5", name: "SubQ Savant 1.5" }
++  ].map(({ id, name }) => ({
++    id,
++    name,
++    provider: "subq",
++    api: "openai-completions",
++    baseUrl: SUBQ_BASE_URL,
++    input: ["text", "image"],
++    contextWindow: 4e6,
++    maxTokens: 128e3,
++    cost: NO_COST,
++    reasoning: true,
++    thinkingLevelMap: { off: null, minimal: null, low: "low", medium: null, high: "high", max: "max" },
++    samplingParams: { temperature: 1 },
++    compat: { maxTokensField: "max_tokens", supportsStore: false, supportsLongCacheRetention: false, supportsReasoningEffort: true }
++  }));
++  return {
++    id: "subq",
++    name: defaultProviderName("subq"),
++    baseUrl: SUBQ_BASE_URL,
++    auth: { apiKey: {
++      name: "SubQ API key",
++      async login(session) {
++        session.signal.throwIfAborted();
++        const key = await session.prompt({ type: "secret", message: "Enter SubQ API key" });
++        session.signal.throwIfAborted();
++        return { type: "api_key", key };
++      },
++      async resolve({ ctx, credential, signal }) {
++        signal.throwIfAborted();
++        const key = credential?.key ?? await ctx.env(SUBQ_KEY);
++        signal.throwIfAborted();
++        if (!key) return void 0;
++        return { auth: { apiKey: key }, source: credential?.key === void 0 ? SUBQ_KEY : "stored credential" };
++      }
++    } },
++    getModels: () => models,
++    ...openAICompletionsApi()
++  };
++}
++function catalogCandidates() {
++  const providers = builtinProviders();
++  if (!providers.some((provider) => provider.id === "subq")) providers.push(subqProvider());
++  return providers.sort((left, right) => left.id.localeCompare(right.id));
++}
++export {
++  NO_COST,
++  catalogCandidates,
++  defaultProviderName
++};
+diff --git a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
+index 8844701..47e19e6 100644
+--- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
+@@ -9,5 +9,6 @@ import { extractTextContent, requestImageBudgetFailure, uniqueRequestImageRefs }
+ import { requestImageDimensions } from "@deepseek-ai/dsh-attachment";
+ import z from "@deepseek-ai/schemastery";
+-import { builtinModels, builtinProviders, getAllBuiltinModels, getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
++import { builtinModels } from "@earendil-works/pi-ai/providers/all";
++import { catalogCandidates, defaultProviderName } from "./catalog-providers.js";
+ import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
+ import { googleGenerativeAIApi } from "@earendil-works/pi-ai/api/google-generative-ai.lazy";
+@@ -66,4 +67,7 @@ function emptyPiUsage() {
+ * @returns the versioned lossless-JSON replay projection.
+ */
++function hasOpaqueReasoning(message) {
++	return message.provider === "subq" && message.api === "openai-completions" && message.model.startsWith("subq-savant-");
++}
+ function toPiReplayState(message, requestedModel = message.model, prefixDigest) {
+ 	return {
+@@ -86,5 +90,6 @@ function toPiReplayState(message, requestedModel = message.model, prefixDigest)
+ 					...block.textSignature === void 0 ? {} : { textSignature: block.textSignature }
+ 				};
+-				case "thinking": return {
++				case "thinking": if (hasOpaqueReasoning(message)) return { type: "reasoning", thinkingSignature: block.thinking, redacted: true };
++				return {
+ 					type: "reasoning",
+ 					...block.thinkingSignature === void 0 ? {} : { thinkingSignature: block.thinkingSignature },
+@@ -207,5 +212,8 @@ function replayedAssistant(message, source, rawState, prefixDigests) {
+ 					...replay.type === "text" && replay.textSignature !== void 0 ? { textSignature: replay.textSignature } : {}
+ 				};
+-				case "reasoning": return {
++				case "reasoning": if (replay.redacted && replay.thinkingSignature !== void 0 && hasOpaqueReasoning(state.response)) {
++					return { type: "thinking", thinking: replay.thinkingSignature, thinkingSignature: "reasoning", redacted: true };
++				}
++				return {
+ 					type: "thinking",
+ 					thinking: block.text,
+@@ -367,6 +375,5 @@ let providerIndex;
+ */
+ function servesChat(provider) {
+-	const id = provider.id;
+-	return getBuiltinModels(id).length > 0 || getAllBuiltinModels(id).length === 0;
++	return provider.getModels().length > 0 || !provider.getAllModels?.().length;
+ }
+ /**
+@@ -377,5 +384,5 @@ function servesChat(provider) {
+ */
+ function catalogProviders() {
+-	providerIndex ??= new Map(builtinProviders().filter(servesChat).map((provider) => [provider.id, provider]));
++	providerIndex ??= new Map(catalogCandidates().filter(servesChat).map((provider) => [provider.id, provider]));
+ 	return providerIndex;
+ }
+@@ -387,6 +394,9 @@ function catalogProviders() {
+ *   or ships without a chat model.
+ */
+-function catalogProvider(provider) {
+-	return catalogProviders().get(provider);
++function catalogProvider(provider, route) {
++	const installed = catalogProviders().get(provider);
++	if (provider === "subq" && route?.api !== void 0 && route.baseURL !== void 0
++		&& route.baseURL.replace(/\/+$/, "") !== installed?.baseUrl) return void 0;
++	return installed;
+ }
+ /**
+@@ -403,7 +413,6 @@ function catalogProviderIds() {
+ * @returns catalog models by id; empty for a route {@link catalogProvider} does not return.
+ */
+-function catalogModels(provider) {
+-	if (!catalogProviders().has(provider)) return /* @__PURE__ */ new Map();
+-	const models = getBuiltinModels(provider);
++function catalogModels(provider, route) {
++	const models = catalogProvider(provider, route)?.getModels() ?? [];
+ 	return new Map(models.map((model) => [model.id, model]));
+ }
+@@ -696,6 +705,6 @@ function resolveModelCompat(provider, entry, route, base, api) {
+ function resolveRouteModels(request, validation = "strict") {
+ 	const { provider } = request;
+-	const defaults = catalogModels(provider);
+-	const providerBaseUrl = catalogProvider(provider)?.baseUrl;
++	const defaults = catalogModels(provider, request);
++	const providerBaseUrl = catalogProvider(provider, request)?.baseUrl;
+ 	const configured = request.models ?? [];
+ 	const overrides = request.modelOverrides ?? {};
+@@ -968,5 +977,5 @@ function reuseCatalogProvider(base, spec) {
+ */
+ function buildProvider(spec) {
+-	const catalog = catalogProvider(spec.provider);
++	const catalog = catalogProvider(spec.provider, spec);
+ 	if (catalog !== void 0 && spec.api === void 0) return reuseCatalogProvider(catalog, spec);
+ 	const factory = spec.api === void 0 ? void 0 : PROTOCOLS[spec.api];
+@@ -1200,5 +1209,5 @@ function resolveProfiles(providers, validation = "strict") {
+ 		const defaultInput = [...source.defaultInput ?? DEFAULT_INPUT];
+ 		if (defaultInput.length === 0) throw new Error(`llm-pi-ai: provider "${provider}" defaultInput must name at least one modality`);
+-		const displayName = source.displayName ?? provider;
++		const displayName = source.displayName ?? defaultProviderName(provider);
+ 		let catalog;
+ 		let piProvider;
+@@ -1750,5 +1759,5 @@ async function* toStreamChunks(events, contextWindow, callerSignal, requestedMod
+ 			break;
+ 		case "thinking_delta":
+-			yield {
++			if (!hasOpaqueReasoning(event.partial)) yield {
+ 				type: "reasoning-delta",
+ 				index: event.contentIndex,
+@@ -1762,5 +1771,5 @@ async function* toStreamChunks(events, contextWindow, callerSignal, requestedMod
+ 				block: {
+ 					type: "reasoning",
+-					text: event.content
++					text: hasOpaqueReasoning(event.partial) ? "" : event.content
+ 				}
+ 			};
+@@ -2765,5 +2774,5 @@ function usableProbeKey(raw) {
+ async function discoverModels(request, storedProfile) {
+ 	if (request.provider !== void 0) {
+-		const installed = catalogModels(request.provider);
++		const installed = catalogModels(request.provider, request);
+ 		if (installed.size > 0) return [...installed.values()].map((model) => ({
+ 			id: model.id,
+@@ -3139,4 +3148,8 @@ const PROVIDER_DATA = {
+ 		defaultBaseURL: "https://radius.pi.dev/v1"
+ 	},
++	"subq": {
++		env: ["SUBQ_API_KEY"],
++		defaultBaseURL: "https://api.subq.ai/v1"
++	},
+ 	"together": {
+ 		env: ["TOGETHER_API_KEY"],
+@@ -3398,5 +3411,5 @@ function directoryEntries(profiles, rows, settingsNs) {
+ 	const entries = /* @__PURE__ */ new Map();
+ 	const declare = (provider, displayName, error) => {
+-		const installed = catalogProvider(provider);
++		const installed = catalogProvider(provider, profiles.get(provider));
+ 		const row = rows.get(provider);
+ 		entries.set(provider, {
+@@ -3415,5 +3428,5 @@ function directoryEntries(profiles, rows, settingsNs) {
+ 		});
+ 	};
+-	for (const provider of catalogProviderIds()) declare(provider, provider);
++	for (const provider of catalogProviderIds()) declare(provider, defaultProviderName(provider));
+ 	for (const [provider, profile] of profiles) declare(provider, profile.displayName, profile.catalogError);
+ 	return [...entries.values()];
+diff --git a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/provider-row.js b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/provider-row.js
+index 39e4d47..923eedf 100644
+--- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/provider-row.js
++++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/provider-row.js
+@@ -4,5 +4,5 @@ import { MAX_TIMER_DELAY_MS } from "@deepseek-ai/dsh-timeout";
+ import { RetryPolicySchema, resolveRetryPolicy } from "@deepseek-ai/dsh-llm";
+ import "@deepseek-ai/dsh-util-values";
+-import { builtinProviders, getAllBuiltinModels, getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
++import { catalogCandidates, defaultProviderName } from "./catalog-providers.js";
+ import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
+ import { googleGenerativeAIApi } from "@earendil-works/pi-ai/api/google-generative-ai.lazy";
+@@ -110,6 +110,5 @@ let providerIndex;
+ */
+ function servesChat(provider) {
+-	const id = provider.id;
+-	return getBuiltinModels(id).length > 0 || getAllBuiltinModels(id).length === 0;
++	return provider.getModels().length > 0 || !provider.getAllModels?.().length;
+ }
+ /**
+@@ -120,5 +119,5 @@ function servesChat(provider) {
+ */
+ function catalogProviders() {
+-	providerIndex ??= new Map(builtinProviders().filter(servesChat).map((provider) => [provider.id, provider]));
++	providerIndex ??= new Map(catalogCandidates().filter(servesChat).map((provider) => [provider.id, provider]));
+ 	return providerIndex;
+ }
+@@ -130,6 +129,9 @@ function catalogProviders() {
+ *   or ships without a chat model.
+ */
+-function catalogProvider(provider) {
+-	return catalogProviders().get(provider);
++function catalogProvider(provider, route) {
++	const installed = catalogProviders().get(provider);
++	if (provider === "subq" && route?.api !== void 0 && route.baseURL !== void 0
++		&& route.baseURL.replace(/\/+$/, "") !== installed?.baseUrl) return void 0;
++	return installed;
+ }
+ /**
+@@ -138,7 +140,6 @@ function catalogProvider(provider) {
+ * @returns catalog models by id; empty for a route {@link catalogProvider} does not return.
+ */
+-function catalogModels(provider) {
+-	if (!catalogProviders().has(provider)) return /* @__PURE__ */ new Map();
+-	const models = getBuiltinModels(provider);
++function catalogModels(provider, route) {
++	const models = catalogProvider(provider, route)?.getModels() ?? [];
+ 	return new Map(models.map((model) => [model.id, model]));
+ }
+@@ -431,6 +432,6 @@ function resolveModelCompat(provider, entry, route, base, api) {
+ function resolveRouteModels(request, validation = "strict") {
+ 	const { provider } = request;
+-	const defaults = catalogModels(provider);
+-	const providerBaseUrl = catalogProvider(provider)?.baseUrl;
++	const defaults = catalogModels(provider, request);
++	const providerBaseUrl = catalogProvider(provider, request)?.baseUrl;
+ 	const configured = request.models ?? [];
+ 	const overrides = request.modelOverrides ?? {};
+@@ -664,5 +665,5 @@ function reuseCatalogProvider(base, spec) {
+ */
+ function buildProvider(spec) {
+-	const catalog = catalogProvider(spec.provider);
++	const catalog = catalogProvider(spec.provider, spec);
+ 	if (catalog !== void 0 && spec.api === void 0) return reuseCatalogProvider(catalog, spec);
+ 	const factory = spec.api === void 0 ? void 0 : PROTOCOLS[spec.api];
+@@ -901,5 +902,5 @@ function resolveProfiles(providers, validation = "strict") {
+ 		const defaultInput = [...source.defaultInput ?? DEFAULT_INPUT];
+ 		if (defaultInput.length === 0) throw new Error(`llm-pi-ai: provider "${provider}" defaultInput must name at least one modality`);
+-		const displayName = source.displayName ?? provider;
++		const displayName = source.displayName ?? defaultProviderName(provider);
+ 		let catalog;
+ 		let piProvider;
