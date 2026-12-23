@@ -50,11 +50,25 @@ dsh --profile web --no-open --port 8080
 
 每个工作区的 **设置 → Dreaming** 默认关闭。先检查提供方地址，授权已配置的远程模型并保存。手动模式只使用一个模型。自动模式优先把短批次交给第一个模型，达到 4,000 字节的批次优先交给第二个模型。经济模式按用户填写的每百万 token 综合美元单价从低到高选择。只有自动和经济模式会在临时故障后尝试其他已授权的路由。
 
-选择 **Dream now** 立即运行，或设置每日空闲后处理一个批次。Host 需保持在线。默认从圣保罗时间 03:00 开始，等待工作区空闲 30 分钟。在 **Memories** 中核对建议和来源。批准同一主题的新版本会归档旧版本。skill 构想仅供审阅。单独开启 **Use approved memories in conversations** 后，已授权模型的后续轮次才能加入记忆。删除记忆会保留原有会话历史，包括切换模型前已加入的上下文。
+选择 **Dream now** 立即运行，或设置每日空闲后处理一个批次。Host 需保持在线。默认从圣保罗时间 03:00 开始，等待工作区空闲 30 分钟。在 **Memories** 中核对建议和来源。批准同一主题的新版本会归档旧版本。可将批准的 skill 建议下载为 `SKILL.md`，手动审核和安装。单独开启 **Use approved memories in conversations** 后，已授权模型的后续轮次才能加入记忆。删除记忆会保留原有会话历史，包括切换模型前已加入的上下文。
 
 Host 在 `dreaming` 存储域中按工作区保存记录。默认的 30 天窗口适用于来源筛选、待审和已归档条目，以及最多 50 条运行日志。已批准的记忆保留至删除或归档。可在 **Dream Journal** 查看各次尝试和用量。在仓库根目录运行 `node --test packages/bundle/web-app/tests/dreaming.test.mjs` 即可在无凭据的情况下验证采集、路由、审核和调度。
 
 每个已授权的模型都可能通过其配置的端点收到近期用户消息的片段。使用默认设置时，DeepSeek API、SubQ 和 NVIDIA NIM 的端点分别为 `api.deepseek.com`、`api.subq.ai` 和 `integrate.api.nvidia.com`。[DeepSeek 请求元数据规则](../../../docs/deepseek-llm-api-wire-extensions.zh.md)仍然适用。先取消运行中的任务，再关闭 **Enable Dreaming** 并保存，即可停止后续分析和召回。已保存的条目仍可在 **Memories** 中审核或删除，已经发送的数据无法撤回。
+
+在侧栏打开 **Memories**，可查看从已保存日志生成的过去 24 小时报告，按工作区、主题或审核状态筛选记忆。标记为私密后，该工作区永久停止收集该会话的内容和向其注入记忆，并删除由该会话生成的记忆。原始会话仍保留。
+
+共享已批准的偏好后，明确接受共享偏好的其他工作区可召回它。双方都必须启用 Dreaming，并授权相同的提供方和模型。本地记忆优先。编辑共享偏好会撤销共享。
+
+文本搜索在浏览器内完成。要启用可选的语义搜索，将 `HARNESS_EMBEDDING_URL` 设为兼容 OpenAI 的完整 HTTPS 嵌入端点，并配置 `HARNESS_EMBEDDING_MODEL` 和 `HARNESS_EMBEDDING_KEY`。每次确认后，服务会收到查询和该工作区内符合条件且已批准的非 skill 记忆文本。向量在排序后丢弃。此服务单独计费，不占用每日 token 限额。
+
+### GitHub
+
+在 **GitHub** 中输入所有者和仓库名。公开仓库无需凭证即可浏览。若要列出个人仓库或访问私有数据，请在可信的单用户 Host 上设置 `HARNESS_GITHUB_TOKEN`。将读取权限限定于需要的仓库、内容、issue、拉取请求和 Actions。仅在需要发布时授予内容或拉取请求写权限。Host 上的进程可能读取其环境变量。
+
+可以审阅差异或查看失败的作业。Actions 列表可在可见时每分钟刷新一次。issue 和失败的作业可生成待发送的会话草稿。请先检查外部内容再发送。Git 在 `HARNESS_GIT_ROOT` 或 Host 数据目录的 `github` 子目录中创建独立的工作树。请将共享仓库与工作树一起保留。仅打开可信项目。
+
+在工作树中提交更改。推送前先确认分支、提交和干净的工作树。面板禁止推送至默认分支、`main`、`master` 和 `vertra`。比较已发布的分支，检查预览并编辑葡萄牙语草稿，再确认创建拉取请求。在 GitHub 检查完整差异和合并。运行 `node --test packages/bundle/web-app/tests/studio.test.mjs` 可使用临时仓库验证本地流程。
 
 ### 配置
 

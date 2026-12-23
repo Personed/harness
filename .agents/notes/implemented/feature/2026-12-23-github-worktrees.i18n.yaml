@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-23-github-worktrees.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-23-github-worktrees.md
+/agent-note-github-worktrees-and-publication-in-the-web-app:
+  en: 7675fc5eaa49dee0
+  zh: 1425df67343b25e3
+/agent-note-github-worktrees-and-publication-in-the-web-app/problem:
+  en: 095378460de8281a
+  zh: 44cccb7742280748
+/agent-note-github-worktrees-and-publication-in-the-web-app/decision:
+  en: d557cf45206f0d30
+  zh: a1968a7f1c015d13
+/agent-note-github-worktrees-and-publication-in-the-web-app/alternatives-considered:
+  en: 7440cdbaac0dbf1e
+  zh: 9e04cd71e7dd051f
+/agent-note-github-worktrees-and-publication-in-the-web-app/consequences:
+  en: 27705010d466e38b
+  zh: a5e9b40587619373
