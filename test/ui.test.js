@@ -73,11 +73,28 @@ test('first screen offers DeepSeek but the private viewer still requires host au
     return bounds.top >= 0 && bounds.bottom < innerHeight && bounds.left >= 0 && bounds.right <= innerWidth
   }))
   assert.match(await page.$eval('#token-hint', el => el.innerText), /login\.txt/)
+  let exchanges = 0
+  page.on('request', request => {
+    if (new URL(request.url()).searchParams.has('token')) exchanges++
+  })
   await page.click('#vertra-sign-in')
   assert.equal(await page.evaluate(() => document.activeElement.id), 'token')
+  assert.match(await page.$eval('#token-error', el => el.innerText), /DeepSeek.*login\.txt/)
+  assert.equal(await page.$eval('#token', el => el.getAttribute('aria-invalid')), 'true')
+  await page.type('#token', '   ')
+  assert.equal(await page.$eval('#token-error', el => el.innerText), '')
+  assert.equal(await page.$eval('#token', el => el.hasAttribute('aria-invalid')), false)
+  await page.click('#token-submit')
+  assert.match(await page.$eval('#token-error', el => el.innerText), /login\.txt/)
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'token')
+  assert.equal(exchanges, 0)
+  assert.equal(app.counts.init, 0)
+  await page.$eval('#token', el => el.select())
   await page.type('#token', 'a'.repeat(43))
   await page.click('#vertra-sign-in')
   await page.waitForSelector('#token[aria-invalid="true"]', { timeout: 6000 })
+  assert.match(await page.$eval('#token-error', el => el.innerText), /inválido ou expirado/)
+  assert.equal(exchanges, 1)
   assert.equal(app.counts.init, 0)
   assert.equal(page.url(), origin + '/')
   await page.$eval('#token', el => el.select())
