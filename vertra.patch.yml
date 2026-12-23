@@ -7,3 +7,5 @@
 - insert:
     - id: vertra-account-login
       name: ./login/host.js
+    - id: dreaming
+      name: ./dreaming/index.js

@@ -6,6 +6,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:https'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { createServer as mockServer } from 'node:http'
 import { createProxyServer } from 'httpxy'
 import puppeteer from 'puppeteer-core'
 import { localApp, origin, host, until } from './local-app.js'
@@ -42,8 +43,8 @@ async function tlsEdge(app, t, onUpgrade) {
     '--ignore-certificate-errors-spki-list=' + pin]
 }
 
-async function openApp(t, onUpgrade) {
-  const app = await localApp(t)
+async function openApp(t, onUpgrade, options) {
+  const app = await localApp(t, options)
   const flags = await tlsEdge(app,t,onUpgrade)
   const browser = await puppeteer.launch({ executablePath: join(browserRoot, 'chromium'),
     env: { HOME: app.dir, PATH:process.env.PATH }, headless:'shell',pipe:true, defaultViewport:{ width:1200,height:890 },
@@ -275,4 +276,121 @@ test('installed provider picker offers SubQ and NVIDIA NIM and saves a Savant ro
   await apply.press('Enter')
   await page.waitForSelector('[aria-label="Edit SubQ (subq)"]')
   assert.equal(app.counts.init, 0)
+})
+
+async function dreamProvider(t) {
+  const calls = []
+  const server = mockServer(async(req,res) => {
+    let raw = ''
+    for await (const b of req) raw += b
+    if (!req.url.endsWith('/chat/completions')) return res.writeHead(404).end()
+    const body = JSON.parse(raw)
+    calls.push(body)
+    const dream = body.messages.some(m => String(m.content).includes('numbered user statements'))
+    const content = dream
+      ? JSON.stringify({items:[{text:'Use pnpm para os testes do projeto.', topic:'Test runner', kind:'preference', evidence:[1]}]})
+      : 'Entendi.'
+    const base = { id:'chatcmpl-test', object:'chat.completion.chunk', created:1700000000, model:body.model }
+    res.writeHead(200,{'content-type':'text/event-stream'})
+    const send = (delta, finish_reason = null) => res.write('data: ' + JSON.stringify({
+      ...base, choices:[{index:0,delta,finish_reason}], usage:{prompt_tokens:175,completion_tokens:25,total_tokens:200},
+    }) + '\n\n')
+    send({role:'assistant',content})
+    send({}, 'stop')
+    res.end('data: [DONE]\n\n')
+  })
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  t.after(()=> {server.close();server.closeAllConnections()})
+  const extraPatch = [
+    '- id: llm-pi-ai','  config:','    providers:', '      subq:',
+    '        apiKeyEnv: SUBQ_API_KEY',
+    '        baseURL: http://127.0.0.1:' + server.address().port + '/v1',
+    '        models:', '          - id: subq-savant-latest', '',
+  ].join('\n')
+  return {calls, options:{extraPatch,extraEnv:{SUBQ_API_KEY:'fixture'}}}
+}
+
+test('Dreaming is opt-in, reviews real messages and recalls only the accepted result across a restart', {timeout:70000}, async t => {
+  const { calls, options } = await dreamProvider(t)
+  const { app, page } = await openApp(t, undefined, options)
+  page.setDefaultTimeout(12000)
+  await page.evaluateOnNewDocument(() => {
+    Object.defineProperty(navigator, 'languages', { get: () => ['pt-BR', 'pt'] })
+    Object.defineProperty(navigator, 'language', { get: () => 'pt-BR' })
+  })
+  await page.goto(origin, { waitUntil: 'domcontentloaded' })
+  await page.type('#token', app.token)
+  await Promise.all([page.waitForNavigation({ waitUntil:'domcontentloaded' }), page.click('#token-submit')])
+  async function click(text) {
+    const handle = await page.waitForFunction(text => [...document.querySelectorAll('button,[role=menuitem]')]
+      .find(el => el.innerText.trim() === text && el.offsetWidth && !el.disabled), {}, text)
+    await handle.asElement().click()
+  }
+  async function send(text) {
+    await page.click('[data-composer-input=true]')
+    await page.keyboard.type(text)
+    await page.keyboard.press('Enter')
+  }
+  function panelHas(text) {
+    return page.waitForFunction(text => document.querySelector('.dream-panel')?.innerText.includes(text), {}, text)
+  }
+  await click('Continuar')
+  await page.waitForSelector('[role="dialog"]', { hidden:true })
+  await click('Selecione o modelo')
+  await click('SubQ Savant')
+  await send('Prefiro usar pnpm nos testes deste projeto.')
+  await page.waitForFunction(() => document.body.innerText.includes('Entendi.'))
+  await page.click('[aria-label="Menu da conta"]')
+  await click('Configurações')
+  await click('Dreaming')
+  await panelHas('Executar agora')
+  assert.equal(await page.$$eval('.dream-panel [role=switch]:checked', els => els.length), 0)
+  assert.equal((await app.send('/api/dreaming', '', 'POST')).status, 401)
+  assert.equal((await app.send('/api/dreaming', app.cookie, 'POST')).status, 403)
+  const switches = await page.$$('.dream-panel [role=switch]')
+  await switches[0].click()
+  await switches[1].click()
+  const model = await page.waitForSelector('.dream-panel select:has(option[value*="savant"])')
+  await model.select(JSON.stringify(['subq', 'subq-savant-latest']))
+  await click('Salvar')
+  await panelHas('Ajustes salvos')
+  const generated = () => calls.filter(req => JSON.stringify(req.messages).includes('numbered user statements'))
+  assert.equal(generated().length, 0)
+  await click('Executar agora')
+  await panelHas('200 tokens')
+  assert.equal(generated().length, 1)
+  const [job] = generated()
+  assert.equal(job.tools?.length ?? 0, 0)
+  assert.equal(job.messages.length, 2)
+  assert.match(JSON.stringify(job.messages[1]), /Prefiro usar pnpm/)
+  await click('Memórias (1)')
+  await panelHas('Use pnpm para os testes do projeto.')
+  await click('Aprovar')
+  await panelHas('Aprovada ·')
+  await page.setViewport({width:390,height:810})
+  await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'dark'}])
+  await page.waitForFunction(() => {
+    const panel = document.querySelector('.dream-panel')
+    return panel && panel.clientWidth > 0 && panel.scrollWidth <= panel.clientWidth
+  })
+  await page.setViewport({width:1200,height:890})
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.dream-panel', { hidden:true })
+  await app.stop()
+  await app.start()
+  await page.goto(origin, {waitUntil:'domcontentloaded'})
+  const saved = await page.evaluate(async () => {
+    const ask = async body => (await fetch('/api/dreaming', {method:'POST',
+      headers:{'Content-Type':'application/json','X-Harness-Dreaming':'1'}, body: JSON.stringify(body)})).json()
+    const list = await ask({action:'list'})
+    return ask({action:'read',workspace:list.workspaces[0].id})
+  })
+  assert.equal(saved.spent, 200)
+  assert.equal(saved.memories[0].state, 'approved')
+  assert.equal(saved.journal[0].attempts[0].provider, 'subq')
+  await page.waitForSelector('[data-composer-input=true]')
+  await send('Qual comando de testes devo usar?')
+  await until(() => calls.some(req => JSON.stringify(req.messages).includes('Use pnpm para os testes do projeto.')))
+  assert.equal(generated().length, 1)
 })
