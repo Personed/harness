@@ -294,5 +294,16 @@ test('validation environments reject production workers and public signups', asy
   assert.equal(configure(site,env).auto,false)
   assert.throws(()=>configure(site,{...env,MULTI_PROVISION:'auto'}))
   assert.throws(()=>configure(site,{...env,VERTRA_API_KEY:'dev'}))
-  assert.throws(()=>configure(site,{MULTI_POOL:env.MULTI_POOL,MULTI_PROVISION:'invalid'}))
+})
+
+test('legacy provision labels start the portal and can only automate preinstalled workers', async t=>{
+  const key=secret()
+  const env={MULTI_PROVISION:'pool',MULTI_POOL:names[0]+'|'+digest(key)}
+  const f=await fixture(t,{env})
+  await f.launch(0,key)
+  const account=await f.api('register',people[0])
+  assert.equal((await f.api('open',{},account.cookie)).json.state,'connecting')
+  assert.equal(configure(site,{MULTI_PROVISION:'legacy',VERTRA_API_KEY:'test'}).auto,false)
+  assert.equal(configure(site,{...env,MULTI_ROLE:'portal-check'}).auto,false)
+  assert.equal(configure(site,{...env,MULTI_PROVISION:' MANUAL '}).auto,false)
 })

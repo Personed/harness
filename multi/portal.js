@@ -28,14 +28,12 @@ export function configure(origin, env) {
     pool.set(hash, { id: secret(), origin: host, ram, seen: 0 })
     domains.add(host)
   }
-  const provision = env.MULTI_PROVISION || (pool.size && !checking ? 'auto' : 'manual')
-  if (!['auto', 'manual'].includes(provision)) throw Error('Use MULTI_PROVISION=auto ou manual.')
-  const auto = provision === 'auto'
+  // Older deployments use other labels. Only an explicit "auto" may enable API creation.
+  const autoPool = pool.size > 0 && !checking && env.MULTI_PROVISION?.trim().toLowerCase() !== 'manual'
+  const auto = autoPool || env.MULTI_PROVISION === 'auto'
   if (checking && auto) throw Error('A validação exige aprovação manual.')
   if (auto && !pool.size && !apiKey) throw Error('Provisionamento automático exige MULTI_POOL ou VERTRA_API_KEY no portal.')
   if (checking && apiKey) throw Error('Não use chave da Vertra durante a validação.')
-  // Fix the source before removing previously assigned workers. An exhausted pool must never trigger an API purchase.
-  const autoPool = auto && pool.size > 0
   return { origin, ram, slots, limit, budget, apiKey, auto, autoPool, remoteLogin, checking, pool, region: env.MULTI_REGION,
     maxUsers: integer(env.MULTI_ACCOUNT_LIMIT, 250, 1, 2000),
     duration: integer(env.MULTI_SESSION_MINUTES, 30, 2, 480) * 60_000,
