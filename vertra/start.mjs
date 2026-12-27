@@ -126,8 +126,21 @@ function backendRequest(req, res, requestPath = req.url || "/") {
   req.pipe(upstream);
 }
 
-function bootstrapSession(req, res) {
-  const upstream = http.request(
+// Serve the root document without any redirect: exchange the launch token
+// server-side, then fetch "/" with the fresh session cookie and return that
+// response (plus Set-Cookie) directly. A 303 bootstrap can loop in real
+// browsers when the session cookie is not stored or not sent back.
+function serveRoot(req, res) {
+  const fail = () => {
+    if (!res.headersSent) {
+      res.writeHead(502, {
+        "cache-control": "no-store",
+        "content-type": "text/plain; charset=utf-8",
+      });
+    }
+    res.end("DeepSeek Harness is starting or unavailable.\n");
+  };
+  const exchange = http.request(
     {
       host: "127.0.0.1",
       port: backendPort,
@@ -139,30 +152,47 @@ function bootstrapSession(req, res) {
         "x-forwarded-proto": publicUrl.protocol.replace(":", ""),
       },
     },
-    (upstreamRes) => {
-      const headers = rewriteCookies({ ...upstreamRes.headers });
-      delete headers.connection;
-      if (headers.location) {
-        try {
-          const location = new URL(headers.location, publicUrl);
-          location.searchParams.delete("token");
-          headers.location = `${location.pathname}${location.search}${location.hash}`;
-        } catch {
-          headers.location = "/";
+    (exchangeRes) => {
+      exchangeRes.resume();
+      exchangeRes.on("end", () => {
+        const setCookies = exchangeRes.headers["set-cookie"] || [];
+        const sessionPair = setCookies
+          .map((cookie) => cookie.split(";")[0])
+          .find((pair) => pair.startsWith("dsh-auth-"));
+        if (!sessionPair) {
+          fail();
+          return;
         }
-      }
-      res.writeHead(upstreamRes.statusCode || 502, headers);
-      upstreamRes.pipe(res);
+        const headers = proxyHeaders(req);
+        headers.cookie = sessionPair;
+        delete headers["accept-encoding"];
+        const upstream = http.request(
+          {
+            host: "127.0.0.1",
+            port: backendPort,
+            method: "GET",
+            path: "/",
+            headers,
+          },
+          (upstreamRes) => {
+            const outHeaders = rewriteCookies({ ...upstreamRes.headers });
+            delete outHeaders.connection;
+            delete outHeaders.location;
+            outHeaders["set-cookie"] = rewriteCookies({
+              "set-cookie": setCookies,
+            })["set-cookie"];
+            outHeaders["cache-control"] = "no-store";
+            res.writeHead(upstreamRes.statusCode || 502, outHeaders);
+            upstreamRes.pipe(res);
+          },
+        );
+        upstream.on("error", fail);
+        upstream.end();
+      });
     },
   );
-  upstream.on("error", () => {
-    res.writeHead(502, {
-      "cache-control": "no-store",
-      "content-type": "text/plain; charset=utf-8",
-    });
-    res.end("DeepSeek Harness is starting or unavailable.\n");
-  });
-  upstream.end();
+  exchange.on("error", fail);
+  exchange.end();
 }
 
 const server = http.createServer((req, res) => {
@@ -189,14 +219,10 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // Only the DSH session cookie counts. Browsers also send unrelated cookies
-  // (for example Cloudflare's), and treating any cookie as a session sends
-  // the root request to the backend without a token, looping redirects.
-  const hasSessionCookie = /(?:^|;\s*)dsh-auth-[^=]+=/.test(
-    req.headers.cookie || "",
-  );
-  if (req.method === "GET" && url.pathname === "/" && !hasSessionCookie) {
-    bootstrapSession(req, res);
+  // Root document always goes through the no-redirect bootstrap, whatever
+  // cookies the browser sends (unrelated, stale, or a valid session).
+  if (req.method === "GET" && url.pathname === "/") {
+    serveRoot(req, res);
     return;
   }
 
