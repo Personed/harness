@@ -39,12 +39,36 @@ export function handler(engine, endpoint = path, schema = action) {
     try {
       const body = await readBody(req, schema)
       peer.signal.throwIfAborted()
-      const result = await engine.request(body, peer.signal)
+      const result = await engine.request(body, peer.signal, { publicOrigin: h.origin })
       res.end(JSON.stringify(result))
     } catch (err) {
       const error = err instanceof DreamError ? err.message : 'failed'
       const status = { stale: 409, busy: 409, missing: 404, failed: 500 }[error] ?? 400
       res.writeHead(status).end(JSON.stringify({ error }))
+    }
+  }
+}
+
+/**
+ * GitHub redirects the browser here after OAuth consent: a top-level cross-site
+ * navigation, so no Origin/sec-fetch-site checks. The signed-in owner session
+ * plus the single-use state value are the gate.
+ */
+export function oauthCallbackHandler(github) {
+  return async (req, res, peer) => {
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    const url = new URL(req.url || '/', 'https://' + (req.headers.host || 'localhost'))
+    if (peer?.principal.kind !== 'owner' || peer.signal.aborted || req.method !== 'GET' ||
+        url.pathname !== '/api/harness-github/oauth/callback') {
+      return res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Denied.')
+    }
+    try {
+      await github.oauth.handleCallback(url, peer.signal)
+      res.writeHead(303, { Location: '/' }).end()
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
+        .end('GitHub connection failed. Return to the app and try again.')
     }
   }
 }
@@ -70,6 +94,10 @@ export async function apply(ctx) {
     kind: 'exact', path: '/api/harness-github', auth: 'required',
     handler: handler(github, '/api/harness-github', githubAction),
   }), 'GitHub: owner workspace actions')
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact', path: '/api/harness-github/oauth/callback', auth: 'required',
+    handler: oauthCallbackHandler(github),
+  }), 'GitHub: OAuth callback')
   ctx.effect(() => {
     let active = false
     const tick = () => {

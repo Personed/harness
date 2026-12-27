@@ -13,7 +13,13 @@ window.__ModuleLoader__.load({
         "openRepo": "Open repository",
         "copyPath": "Owner/repository or GitHub URL",
         "ghIntro": "Open a repository to work on an issue, review changes or check a build.",
-        "ghConfigure": "Set HARNESS_GITHUB_TOKEN on the server to access private repositories and publish. Keep it out of chat.",
+        "ghConfigure": "Connect your GitHub account to access private repositories and publish.",
+        "ghConnect": "Connect with GitHub",
+        "ghInstall": "Install the app on your repositories",
+        "ghConnected": "Connected as",
+        "ghDisconnect": "Disconnect",
+        "ghDisconnected": "GitHub account disconnected.",
+        "ghNotConfigured": "GitHub OAuth is not configured on the server yet. Create the GitHub App and set its client credentials there.",
         "privateRepo": "Private",
         "publicRepo": "Public",
         "remote": "View on GitHub",
@@ -60,7 +66,7 @@ window.__ModuleLoader__.load({
         "git-failed": "Git operation failed. Check the branch and disk space.",
         "branch-used": "Branch already in use. Choose a new name.",
         "git-access": "Check repository read/write access.",
-        "github-auth": "Check HARNESS_GITHUB_TOKEN on the server.",
+        "github-auth": "Connect your GitHub account.",
         "github-forbidden": "GitHub denied access. Check permissions.",
         "github-network": "Could not reach GitHub. Try again.",
         "github-unknown": "Check GitHub before retrying. The write could have completed.",
@@ -252,7 +258,13 @@ window.__ModuleLoader__.load({
         "openRepo": "Abrir repositório",
         "copyPath": "Dono/repositório ou link do GitHub",
         "ghIntro": "Abra um repositório para trabalhar em uma issue, revisar alterações ou acompanhar o CI.",
-        "ghConfigure": "Configure HARNESS_GITHUB_TOKEN no servidor para acessar projetos privados e publicar. Guarde o token fora do chat.",
+        "ghConfigure": "Conecte sua conta do GitHub para acessar projetos privados e publicar.",
+        "ghConnect": "Conectar com GitHub",
+        "ghInstall": "Instalar o app nos repositórios",
+        "ghConnected": "Conectado como",
+        "ghDisconnect": "Desconectar",
+        "ghDisconnected": "Conta do GitHub desconectada.",
+        "ghNotConfigured": "O OAuth do GitHub ainda não está configurado no servidor. Crie o GitHub App e configure as credenciais dele lá.",
         "privateRepo": "Privado",
         "publicRepo": "Público",
         "remote": "Ver no GitHub",
@@ -299,7 +311,7 @@ window.__ModuleLoader__.load({
         "git-failed": "Falha no Git. Confira a branch e o espaço livre.",
         "branch-used": "Essa branch já está em uso. Escolha outro nome.",
         "git-access": "Confira o acesso de leitura e gravação do repositório.",
-        "github-auth": "Confira HARNESS_GITHUB_TOKEN no servidor.",
+        "github-auth": "Conecte sua conta do GitHub.",
         "github-forbidden": "O GitHub recusou o acesso. Confira as permissões.",
         "github-network": "Falha ao consultar o GitHub. Tente novamente.",
         "github-unknown": "Confira o GitHub antes de repetir. A publicação pode ter sido concluída.",
@@ -632,7 +644,7 @@ window.__ModuleLoader__.load({
         const id = ++seq.current
         loading(action); setError(''); setNotice('')
         try {
-          const data = await request({ action, ...(repo && action !== 'account' && { repo: repo.repo }), ...body }, 'harness-github')
+          const data = await request({ action, ...(repo && !['account','oauth-start','disconnect'].includes(action) && { repo: repo.repo }), ...body }, 'harness-github')
           if (seq.current === id) await done(data)
         } catch (e) {
           if (seq.current === id) setError(message(e.message))
@@ -791,10 +803,22 @@ window.__ModuleLoader__.load({
             textInput(name, setName, t('copyPath'), 200),
             h('button', { className: 'dream-primary', disabled: doing || !name.trim() }, t('openRepo'), icon('arrow'))),
           lastRepository && row(action(title('repo', t('repoResume') + ' · ' + lastRepository), () => inspect(lastRepository, 'trees'))),
+          account?.authenticated && box(row(
+            tag(t('ghConnected') + (account.login ? ' @' + account.login : '')),
+            account.installUrl && link(account.installUrl, t('ghInstall')),
+            action(t('ghDisconnect'), () => ask('disconnect', {}, () => {
+              setAccount({ ...account, authenticated: false, login: null, repos: [] })
+              setNotice(t('ghDisconnected'))
+            })))),
           account && !account.authenticated && pile(
             h('div', { className: 'hs-steps' }, [['issue','issues','ghRead'], ['git','worktree','ghPrepare'], ['pull','newPR','ghWrite']].map(([glyph,label,detail]) =>
               h('div', { key: glyph }, icon(glyph,20), h('strong', null, t(label)), help(t(detail))))),
-            box(row(tag(t('publicAccess')), help(t('ghConfigure'))))),
+            box(row(tag(t('publicAccess')), help(t('ghConfigure'))),
+              account.configured
+                ? row(action(t('ghConnect'), () =>
+                    ask('oauth-start', {}, data => window.location.assign(data.url)), true),
+                    account.installUrl && link(account.installUrl, t('ghInstall')))
+                : help(t('ghNotConfigured')))),
           account?.repos.length > 0 && h('div', { className: 'hs-list' },
             h('strong', null, t('recentRepos')),
             account.repos.map(r => repoRow('repo',r.name,r.description || r.language,tag(r.private ? t('privateRepo') : t('publicRepo')), () => inspect(r.name),r.name))))

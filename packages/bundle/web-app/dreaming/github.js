@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { key, fail, DreamError } from './policy.js'
 import { boundedJson } from './semantic.js'
 import { Worktrees } from './git.js'
+import { GitHubOAuth } from './github-oauth.js'
 
 const repoName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_][\w.-]{0,99}$/)
   .refine(name => !name.endsWith('.git') && !name.endsWith('.'))
@@ -17,7 +18,8 @@ const publication = { ...pair, head: hash, baseHead: hash, title: z.string().tri
   description: z.string().trim().min(1).max(6000), draft: z.boolean() }
 const command = (action, fields) => z.object({ action: z.literal(action), ...fields }).strict()
 export const githubAction = z.discriminatedUnion('action', [
-  command('account', {}), command('inspect', repository), command('checkout', pair),
+  command('account', {}), command('oauth-start', {}), command('disconnect', {}),
+  command('inspect', repository), command('checkout', pair),
   command('status', { ...repository, workspace: key }), command('compare', pair),
   command('publish', publication), command('push', { ...repository, workspace: key, branch, head: hash }),
   command('pull', { ...repository, number }), command('jobs', { ...repository, number }),
@@ -38,8 +40,8 @@ const files = value => list(value, f => ({ path: clip(f.filename, 512), status: 
 const errors = { 401: 'github-auth', 403: 'github-forbidden', 404: 'github-missing', 422: 'github-conflict', 429: 'RATE_LIMIT' }
 
 export class GitHub {
-  constructor(registry, { token = process.env.HARNESS_GITHUB_TOKEN, send = fetch, trees = new Worktrees(registry) } = {}) {
-    this.token = token
+  constructor(registry, { oauth = new GitHubOAuth(), send = fetch, trees = new Worktrees(registry) } = {}) {
+    this.oauth = oauth
     this.send = send
     this.trees = trees
     this.writing = new Set()
@@ -50,7 +52,8 @@ export class GitHub {
   async api(path, signal, body) {
     const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'Harness-Web',
       'X-GitHub-Api-Version': '2022-11-28' }
-    if (this.token) headers.Authorization = 'Bearer ' + this.token
+    const token = await this.oauth.getAccessToken(signal)
+    if (token) headers.Authorization = 'Bearer ' + token
     if (body) headers['Content-Type'] = 'application/json'
     try {
       const res = await this.send('https://api.github.com' + path, {
@@ -70,7 +73,7 @@ export class GitHub {
     }
   }
 
-  async request(raw, signal = new AbortController().signal) {
+  async request(raw, signal = new AbortController().signal, context = {}) {
     const parsed = githubAction.safeParse(raw)
     if (!parsed.success) fail('invalid')
     const body = parsed.data
@@ -78,7 +81,7 @@ export class GitHub {
     const lock = body.repo?.toLowerCase()
     if (writes && this.writing.has(lock)) fail('busy')
     if (writes) this.writing.add(lock)
-    const job = this.dispatch(body, AbortSignal.any([signal, this.stop.signal]))
+    const job = this.dispatch(body, AbortSignal.any([signal, this.stop.signal]), context)
     this.pending.add(job)
     try { return await job }
     finally {
@@ -92,23 +95,35 @@ export class GitHub {
     await Promise.allSettled([...this.pending])
   }
 
-  async dispatch(body, signal) {
+  async dispatch(body, signal, context = {}) {
     const { action, repo, number, base, branch } = body
     const get = path => this.api('/repos/' + repo + path, signal)
+    if (action === 'oauth-start') return { url: this.oauth.start(context.publicOrigin) }
+    if (action === 'disconnect') {
+      await this.oauth.disconnect(signal)
+      const status = await this.oauth.status()
+      return { authenticated: false, login: null, configured: status.configured,
+        installUrl: status.installUrl, repos: [] }
+    }
     if (action === 'account') {
-      if (!this.token) return { authenticated: false, repos: [] }
+      const status = await this.oauth.status()
+      const token = await this.oauth.getAccessToken(signal)
+      if (!token) return { authenticated: false, login: null, configured: status.configured,
+        installUrl: status.installUrl, repos: [] }
       const repos = await this.api('/user/repos?sort=pushed&per_page=50', signal)
-      return { authenticated: true, repos: list(repos, r => ({
+      return { authenticated: true, login: status.login, configured: status.configured,
+        installUrl: status.installUrl, repos: list(repos, r => ({
         name: r.full_name, private: r.private, description: clip(r.description, 130), language: clip(r.language),
       }), 50) }
     }
     if (action === 'status') return this.trees.status(repo, body.workspace, signal)
-    if (action === 'checkout') return this.trees.checkout(repo, base, branch, signal, this.token)
+    if (action === 'checkout') return this.trees.checkout(repo, base, branch, signal, await this.oauth.getAccessToken(signal))
     if (action === 'push') {
-      if (!this.token) fail('github-auth')
+      const token = await this.oauth.getAccessToken(signal)
+      if (!token) fail('github-auth')
       const info = await get('')
       if (branch === info.default_branch || ['main','master','vertra'].includes(branch)) fail('protected')
-      return this.trees.push(repo, body, signal, this.token)
+      return this.trees.push(repo, body, signal, token)
     }
     if (action === 'issue') {
       const issue = await get('/issues/' + number)
@@ -128,7 +143,7 @@ export class GitHub {
     }
     if (action === 'publish' || action === 'compare') {
       if (branch === base) fail('same-branch')
-      if (action === 'publish' && !this.token) fail('github-auth')
+      if (action === 'publish' && !await this.oauth.getAccessToken(signal)) fail('github-auth')
       const [left, right] = await Promise.all([base, branch].map(name => get('/branches/' + encodeURIComponent(name))))
       const head = hash.parse(right.commit.sha)
       const baseHead = hash.parse(left.commit.sha)
@@ -154,7 +169,7 @@ export class GitHub {
       optional('pulls','/pulls?state=open&per_page=30'), optional('runs',runsPath),
     ])
     return { repo, description: clip(info.description), defaultBranch: info.default_branch,
-      private: info.private, authenticated: Boolean(this.token), missing, workspaces: this.trees.list(repo),
+      private: info.private, authenticated: Boolean(await this.oauth.getAccessToken(signal)), missing, workspaces: this.trees.list(repo),
       branches: list(branches ?? [], r => ({ name: clip(r.name), protected: r.protected }), 100),
       issues: list((issues ?? []).filter(r => !r.pull_request), ticket),
       pulls: list(pulls ?? [], ticket),
