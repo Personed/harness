@@ -189,8 +189,13 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  const hasCookie = Boolean(req.headers.cookie);
-  if (req.method === "GET" && url.pathname === "/" && !hasCookie) {
+  // Only the DSH session cookie counts. Browsers also send unrelated cookies
+  // (for example Cloudflare's), and treating any cookie as a session sends
+  // the root request to the backend without a token, looping redirects.
+  const hasSessionCookie = /(?:^|;\s*)dsh-auth-[^=]+=/.test(
+    req.headers.cookie || "",
+  );
+  if (req.method === "GET" && url.pathname === "/" && !hasSessionCookie) {
     bootstrapSession(req, res);
     return;
   }
