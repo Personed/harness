@@ -4,9 +4,10 @@ Este fork mantém o DeepSeek Harness o mais próximo possível do upstream e adi
 
 ## Como funciona
 
-- A Vertra importa este repositório do GitHub e faz deploy automático a cada push na branch `master`.
-- Quando uma atualização do upstream é mergeada neste fork, o push resultante na `master` dispara um novo deploy.
-- O build usa pnpm, instala o workspace com o lockfile e executa `pnpm run build`.
+- A imagem Docker personalizada da Vertra é vinculada a este repositório do GitHub, branch `master`, com atualização automática dos apps após cada build bem-sucedido.
+- Quando uma atualização do upstream é mergeada neste fork, o push resultante na `master` reconstrói a imagem e reinicia a aplicação na versão nova.
+- O runtime Node gerenciado da Vertra não serve para este monorepo porque ele força `npm install` antes do build e o npm rejeita os protocolos `link:`/`workspace:~` do pnpm.
+- O `Dockerfile` usa Node.js 26, instala o workspace com pnpm e lockfile congelado e executa `pnpm run build`.
 - O DeepSeek Harness escuta somente em `127.0.0.1:3080`.
 - `vertra/start.mjs` expõe um gateway autenticado em `0.0.0.0:$PORT`, faz proxy HTTP/WebSocket e troca o token de inicialização do DSH pelo cookie de sessão sem publicar o token.
 - Sessões, credenciais, configurações e workspaces ficam em `/app/.vertra-data`, o disco persistente da aplicação.
@@ -30,13 +31,13 @@ Se o subdomínio mudar, atualize `DSH_PUBLIC_URL` antes do deploy. O hostname de
 
 ## Configuração da aplicação
 
-- Runtime: JavaScript / Node.js 26
+- Imagem: Docker personalizada a partir do `Dockerfile` da raiz
 - Memória: 4096 MB
-- Arquivo principal: `vertra/start.mjs`
-- Build: `bash vertra/build.sh`
-- Start: `node vertra/start.mjs`
+- Porta web: 80
+- Start da imagem: `node vertra/start.mjs`
 - Publicação web: ativada
-- Deploy automático: GitHub, branch `master`
+- Rebuild automático: GitHub, branch `master`
+- Atualização automática dos apps após build: ativada
 
 ## Segurança
 
