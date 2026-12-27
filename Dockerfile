@@ -32,9 +32,16 @@ COPY . .
 
 # The repository declares tsc-compat with npm's file: protocol. Restore the
 # pnpm link: protocol in the image build so the committed lockfile stays frozen.
+# Vertra strips .git from the context; DSH's build embeds a commit hash, so a
+# throwaway empty commit satisfies git rev-parse HEAD and is removed after.
 RUN node -e "const fs=require('node:fs');const p='package.json';const s=fs.readFileSync(p,'utf8');if(!s.includes('file:./scripts/tsc-compat')){throw new Error('tsc-compat file: dependency not found')}fs.writeFileSync(p,s.replace('file:./scripts/tsc-compat','link:./scripts/tsc-compat'))" \
     && pnpm install --frozen-lockfile \
+    && git init --quiet \
+    && git config user.email vertra-build@localhost \
+    && git config user.name "Vertra build" \
+    && git commit --quiet --allow-empty -m "Vertra image build" \
     && pnpm run build \
+    && rm -rf .git \
     && chmod -R a+rX /srv/dsh
 
 EXPOSE 80
