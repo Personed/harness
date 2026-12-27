@@ -41,7 +41,7 @@ RUN node -e "const fs=require('node:fs');const p='package.json';const s=fs.readF
     && git config user.email vertra-build@localhost \
     && git config user.name "Vertra build" \
     && git commit --quiet --allow-empty -m "Vertra image build" \
-    && NODE_OPTIONS=--max-old-space-size=2048 pnpm run build -- --serial \
+    && NODE_OPTIONS=--max-old-space-size=2048 ./node_modules/.bin/tsx scripts/build.ts --stage-dsh-docs --serial \
     && rm -rf .git \
     && chmod -R a+rX /srv/dsh
 
