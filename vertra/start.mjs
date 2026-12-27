@@ -130,7 +130,7 @@ function backendRequest(req, res, requestPath = req.url || "/") {
 // server-side, then fetch "/" with the fresh session cookie and return that
 // response (plus Set-Cookie) directly. A 303 bootstrap can loop in real
 // browsers when the session cookie is not stored or not sent back.
-function serveRoot(req, res) {
+function serveWithSession(req, res, requestPath = "/") {
   const fail = () => {
     if (!res.headersSent) {
       res.writeHead(502, {
@@ -171,13 +171,13 @@ function serveRoot(req, res) {
             host: "127.0.0.1",
             port: backendPort,
             method: "GET",
-            path: "/",
+            path: requestPath,
             headers,
           },
           (upstreamRes) => {
             const outHeaders = rewriteCookies({ ...upstreamRes.headers });
             delete outHeaders.connection;
-            delete outHeaders.location;
+            if (requestPath === "/") delete outHeaders.location;
             outHeaders["set-cookie"] = rewriteCookies({
               "set-cookie": setCookies,
             })["set-cookie"];
@@ -222,7 +222,17 @@ const server = http.createServer((req, res) => {
   // Root document always goes through the no-redirect bootstrap, whatever
   // cookies the browser sends (unrelated, stale, or a valid session).
   if (req.method === "GET" && url.pathname === "/") {
-    serveRoot(req, res);
+    serveWithSession(req, res);
+    return;
+  }
+
+  // OAuth callback arrives as a cross-site top-level navigation from GitHub,
+  // so the browser withholds the SameSite=Strict DSH session cookie and the
+  // backend answers "forbidden". Basic Auth already gated this request;
+  // attach a fresh session server-side like the root bootstrap does.
+  if (req.method === "GET" &&
+      url.pathname === "/api/harness-github/oauth/callback") {
+    serveWithSession(req, res, req.url);
     return;
   }
 
